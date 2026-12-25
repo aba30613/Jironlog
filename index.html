@@ -1,0 +1,2608 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <!-- iPhone 最佳化 Viewport 與 Safe Area 支援 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <!-- PWA 加入主畫面支援 (iOS Safari) -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="IronLog Pro">
+    <meta name="theme-color" content="#0f172a">
+    <title>IronLog Pro - 肌肥大健身紀錄</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'PingFang TC', 'Noto Sans TC', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#152033',
+                            900: '#0f172a',
+                            950: '#090e1a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Chart.js for 成長軌跡圖表 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        /* 自訂捲軸與 iOS 安全區域設定 */
+        :root {
+            --sat: env(safe-area-inset-top);
+            --sar: env(safe-area-inset-right);
+            --sab: env(safe-area-inset-bottom);
+            --sal: env(safe-area-inset-left);
+        }
+        body {
+            background-color: #090e1a;
+            color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', sans-serif;
+        }
+        /* 隱藏數字輸入框上下箭頭 */
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+        .safe-pt { padding-top: max(0.85rem, var(--sat)); }
+        .safe-pb { padding-bottom: max(1rem, var(--sab)); }
+        .nav-safe-pb { padding-bottom: var(--sab); }
+        
+        /* 隱藏捲軸但保留滑動功能 */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* 完美置中的 Select 樣式 (適用於組別下拉選單) */
+        .set-type-select {
+            text-align: center;
+            text-align-last: center;
+            -moz-text-align-last: center;
+            appearance: none;
+            -webkit-appearance: none;
+            padding-left: 0;
+            padding-right: 0;
+        }
+
+        /* 動畫效果 */
+        @keyframes slideUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .animate-slide-up { animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+
+        @keyframes pulse-border {
+            0%, 100% { border-color: rgba(56, 189, 248, 0.65); }
+            50% { border-color: rgba(56, 189, 248, 0.15); }
+        }
+        .timer-active-ring { animation: pulse-border 2s infinite; }
+
+        /* 備援動態發力示意 SVG 動畫 */
+        @keyframes repMotion {
+            0%, 100% { transform: translateY(0px) scaleY(1); }
+            50% { transform: translateY(-5px) scaleY(0.92); }
+        }
+        .svg-rep-anim {
+            animation: repMotion 1.6s ease-in-out infinite;
+            transform-origin: center bottom;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased selection:bg-sky-500/30">
+
+    <!-- 主容器：限制最大寬度模擬 iPhone App 體驗 -->
+    <div id="app" class="max-w-lg mx-auto min-h-screen flex flex-col relative bg-slate-900 shadow-2xl border-x border-slate-800/50">
+
+        <!-- 頂部狀態列 (Sticky Header) -->
+        <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 safe-pt px-4 pb-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-sky-500/20">
+                    <i class="fa-solid fa-dumbbell text-white text-sm"></i>
+                </div>
+                <div>
+                    <h1 id="header-title" class="text-lg font-bold tracking-tight leading-tight text-white">訓練</h1>
+                    <div id="workout-timer-badge" class="hidden flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span id="workout-duration">00:00</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右側功能按鈕區 -->
+            <div class="flex items-center gap-2">
+                <button id="header-new-template-btn" onclick="openTemplateEditor(null)" class="hidden h-9 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-sky-500/20 active:scale-95 transition">
+                    <i class="fa-solid fa-plus"></i> 新增課表
+                </button>
+                <button id="finish-workout-top-btn" onclick="promptFinishWorkout()" class="hidden h-9 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/20 active:scale-95 transition">
+                    完成訓練
+                </button>
+            </div>
+        </header>
+
+        <!-- 內容顯示區 (Main Scrollable Area) -->
+        <main class="flex-1 overflow-y-auto px-4 pt-4 pb-36 no-scrollbar">
+
+            <!-- ================= 分頁 1: 訓練 (Workout) ================= -->
+            <section id="view-workout" class="space-y-4">
+                
+                <!-- 尚未開始訓練時的預設課表選擇卡片 -->
+                <div id="workout-empty-state" class="space-y-4">
+                    <div class="p-5 rounded-2xl bg-gradient-to-br from-slate-800 to-slate-850 border border-slate-700/80 shadow-lg">
+                        <h2 class="text-base font-bold text-white mb-1">準備好開始今天的訓練了嗎？</h2>
+                        <p class="text-xs text-slate-400 mb-4">選擇一份已規劃的肌肥大課表，或建立空白訓練自由加入動作。</p>
+                        <button onclick="startEmptyWorkout()" class="w-full h-12 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 active:scale-[0.98] transition">
+                            <i class="fa-solid fa-plus"></i> 開始空白訓練
+                        </button>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">快速啟動課表</h3>
+                        <button onclick="switchTab('routines')" class="text-xs font-semibold text-sky-400 hover:text-sky-300">
+                            管理/編輯課表 <i class="fa-solid fa-chevron-right text-[10px] ml-0.5"></i>
+                        </button>
+                    </div>
+
+                    <div id="workout-templates-quick-list" class="grid gap-3">
+                        <!-- 動態生成課表快速啟動卡片 -->
+                    </div>
+                </div>
+
+                <!-- 進行中的訓練介面 -->
+                <div id="workout-active-state" class="hidden space-y-4">
+                    <!-- 訓練名稱輸入列 -->
+                    <div class="flex items-center gap-2">
+                        <input id="active-workout-title" type="text" value="肌肥大訓練" onchange="saveDraft()" class="flex-1 bg-transparent text-xl font-bold text-white border-b border-transparent focus:border-sky-500 focus:outline-none pb-1" placeholder="輸入訓練名稱...">
+                        <button onclick="promptCancelWorkout()" class="h-9 px-3 rounded-lg text-xs font-medium text-rose-400 hover:bg-rose-500/10 transition shrink-0">
+                            取消
+                        </button>
+                    </div>
+
+                    <!-- 動作卡片容器 -->
+                    <div id="active-exercises-container" class="space-y-4">
+                        <!-- 動態渲染每個動作卡片 -->
+                    </div>
+
+                    <!-- 加入動作與完成訓練按鈕區 -->
+                    <div class="pt-2 space-y-3">
+                        <button onclick="openExercisePicker('workout')" class="w-full h-12 rounded-xl bg-slate-800 hover:bg-slate-750 border border-slate-700 text-sky-400 font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition">
+                            <i class="fa-solid fa-plus"></i> 加入訓練動作
+                        </button>
+                        <button onclick="promptFinishWorkout()" class="w-full h-12 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition">
+                            <i class="fa-solid fa-check-double"></i> 完成並儲存本次訓練
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= 分頁 2: 課表編輯與管理 (Routines) ================= -->
+            <section id="view-routines" class="hidden space-y-4">
+                
+                <!-- 課表列表模式 -->
+                <div id="routines-list-mode" class="space-y-4">
+                    <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 flex items-center justify-between gap-3">
+                        <div>
+                            <h2 class="text-sm font-bold text-white">我的訓練課表</h2>
+                            <p class="text-xs text-slate-400 mt-0.5">自訂動作順序、重量、次數、遞減組、休息秒數、備註與備選動作</p>
+                        </div>
+                        <button onclick="openTemplateEditor(null)" class="h-10 px-3.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0 active:scale-95 transition">
+                            <i class="fa-solid fa-plus"></i> 新建
+                        </button>
+                    </div>
+
+                    <div id="routines-cards-container" class="space-y-3">
+                        <!-- 動態生成可編輯課表卡片 -->
+                    </div>
+                </div>
+
+                <!-- 課表細項編輯模式 -->
+                <div id="routines-editor-mode" class="hidden space-y-4">
+                    <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                        <button onclick="closeTemplateEditor()" class="h-9 px-3 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1.5">
+                            <i class="fa-solid fa-arrow-left"></i> 返回列表
+                        </button>
+                        <span class="text-xs font-bold text-sky-400">課表細項編輯中</span>
+                        <button onclick="saveTemplateFromEditor()" class="h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/20">
+                            儲存課表
+                        </button>
+                    </div>
+
+                    <!-- 課表標題與說明輸入 -->
+                    <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-400 mb-1">課表名稱</label>
+                            <input id="editor-template-title" type="text" placeholder="例如：週一：胸肩腿 (肌肥大)" class="w-full h-10 px-3 rounded-xl bg-slate-800 border border-slate-700 text-sm font-bold text-white focus:outline-none focus:border-sky-500">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-400 mb-1">課表備註 / 重點說明 (選填)</label>
+                            <input id="editor-template-desc" type="text" placeholder="例如：機械為主、組間控制離心 3 秒" class="w-full h-9 px-3 rounded-xl bg-slate-800 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-sky-500">
+                        </div>
+                    </div>
+
+                    <!-- 提示文字：調整順序 -->
+                    <div class="px-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+                        <i class="fa-solid fa-arrow-up-down text-sky-400"></i>
+                        <span>使用每張卡片右上角「<i class="fa-solid fa-arrow-up"></i> / <i class="fa-solid fa-arrow-down"></i>」可隨時調整課表動作順序</span>
+                    </div>
+
+                    <!-- 課表內動作卡片列表 -->
+                    <div id="editor-exercises-container" class="space-y-4">
+                        <!-- 動態渲染 -->
+                    </div>
+
+                    <div class="pt-1 space-y-3">
+                        <button onclick="openExercisePicker('editor')" class="w-full h-12 rounded-xl bg-slate-800 hover:bg-slate-750 border border-slate-700 text-sky-400 font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition">
+                            <i class="fa-solid fa-plus"></i> 加入動作至此課表
+                        </button>
+                        <button onclick="saveTemplateFromEditor()" class="w-full h-12 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-500 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition">
+                            <i class="fa-solid fa-floppy-disk"></i> 完成並儲存課表設定
+                        </button>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- ================= 分頁 3: 動作庫 (Exercises) ================= -->
+            <section id="view-exercises" class="hidden space-y-4">
+                <!-- 搜尋與新增列 -->
+                <div class="flex gap-2">
+                    <div class="relative flex-1">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input id="exercise-search-input" type="text" oninput="renderExerciseLibrary()" placeholder="搜尋動作名稱或肌群..." class="w-full h-11 pl-10 pr-4 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-500">
+                    </div>
+                    <button onclick="openNewExerciseModal()" class="h-11 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm flex items-center gap-1.5 shrink-0 active:scale-95 transition">
+                        <i class="fa-solid fa-plus"></i> 新增
+                    </button>
+                </div>
+
+                <!-- 肌群篩選標籤 (橫向滑動) -->
+                <div id="muscle-filter-chips" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                    <!-- 動態生成 -->
+                </div>
+
+                <!-- 動作列表 -->
+                <div id="exercise-library-list" class="space-y-2.5">
+                    <!-- 動態生成 -->
+                </div>
+            </section>
+
+            <!-- ================= 分頁 4: 進度圖表 (Progress) ================= -->
+            <section id="view-progress" class="hidden space-y-4">
+                <!-- 動作選擇下拉選單 -->
+                <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-400">選擇追蹤動作</label>
+                        <button onclick="toggleProgressChartUnit()" id="progress-unit-btn" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-sky-400">
+                            顯示單位：KG
+                        </button>
+                    </div>
+                    <select id="progress-exercise-select" onchange="renderProgressChart()" class="w-full h-11 px-3 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm font-medium focus:outline-none focus:border-sky-500">
+                        <!-- 動態生成 -->
+                    </select>
+
+                    <!-- 指標切換標籤 -->
+                    <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800">
+                        <button onclick="setProgressMetric('maxWeight')" id="metric-maxWeight" class="h-9 rounded-lg text-xs font-semibold transition">最大重量</button>
+                        <button onclick="setProgressMetric('e1rm')" id="metric-e1rm" class="h-9 rounded-lg text-xs font-semibold transition">推估 1RM</button>
+                        <button onclick="setProgressMetric('volume')" id="metric-volume" class="h-9 rounded-lg text-xs font-semibold transition">總訓練量</button>
+                    </div>
+                </div>
+
+                <!-- 圖表卡片 -->
+                <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 id="chart-metric-title" class="text-sm font-bold text-white">最大重量成長軌跡</h3>
+                            <p id="chart-unit-subtitle" class="text-[11px] text-slate-400">單位：kg</p>
+                        </div>
+                        <div id="chart-pr-badge" class="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-bold flex items-center gap-1">
+                            <i class="fa-solid fa-trophy text-[10px]"></i> <span id="chart-pr-value">-</span>
+                        </div>
+                    </div>
+                    <div class="relative w-full h-64">
+                        <canvas id="progressChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- 該動作統計摘要 -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800">
+                        <div class="text-xs text-slate-400 mb-1">歷史最高紀錄 (PR)</div>
+                        <div id="stat-best-weight" class="text-xl font-extrabold text-sky-400">-</div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800">
+                        <div class="text-xs text-slate-400 mb-1">最高推估 1RM</div>
+                        <div id="stat-best-1rm" class="text-xl font-extrabold text-emerald-400">-</div>
+                    </div>
+                </div>
+
+                <!-- 模擬資料管理提示 -->
+                <div class="p-3.5 rounded-xl bg-slate-800/50 border border-slate-700/50 flex items-center justify-between gap-3">
+                    <div class="text-xs text-slate-400">可重置範例曲線或一鍵還原預設動作庫。</div>
+                    <button onclick="resetDemoData()" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-white shrink-0">重置範例</button>
+                </div>
+            </section>
+
+            <!-- ================= 分頁 5: 歷史紀錄 (History) ================= -->
+            <section id="view-history" class="hidden space-y-4">
+                <!-- 資料備份與還原區塊 -->
+                <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">資料備份與管理</h3>
+                        <span class="text-[11px] text-emerald-400 flex items-center gap-1"><i class="fa-solid fa-database"></i> 已自動儲存</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="exportDataJSON()" class="h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-download text-sky-400"></i> 匯出 JSON
+                        </button>
+                        <label class="h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-upload text-emerald-400"></i> 匯入備份
+                            <input type="file" accept=".json" onchange="importDataJSON(event)" class="hidden">
+                        </label>
+                    </div>
+                    <button onclick="clearAllHistory()" class="w-full h-9 rounded-lg text-xs text-rose-400 hover:bg-rose-500/10 transition">
+                        清除所有歷史紀錄
+                    </button>
+                </div>
+
+                <!-- 歷史紀錄列表 -->
+                <div id="history-list" class="space-y-3">
+                    <!-- 動態生成 -->
+                </div>
+            </section>
+
+        </main>
+
+        <!-- 組間休息浮動倒數計時條 -->
+        <div id="rest-timer-bar" class="hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(4.5rem+var(--sab))] w-[calc(100%-2rem)] max-w-[480px] z-40 animate-slide-up">
+            <div class="p-3 rounded-2xl bg-slate-800/95 backdrop-blur-md border timer-active-ring shadow-2xl flex items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-sky-500/20 flex items-center justify-center text-sky-400">
+                        <i class="fa-solid fa-stopwatch text-lg"></i>
+                    </div>
+                    <div>
+                        <div id="rest-timer-label" class="text-[10px] font-bold uppercase tracking-wider text-slate-400">組間休息倒數</div>
+                        <div id="rest-timer-display" class="text-xl font-extrabold font-mono text-white leading-none">01:30</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <button onclick="adjustRestTimer(-5)" class="h-9 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200 active:scale-95 transition">-5s</button>
+                    <button onclick="adjustRestTimer(5)" class="h-9 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200 active:scale-95 transition">+5s</button>
+                    <button onclick="skipRestTimer()" class="h-9 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-bold text-slate-950 active:scale-95 transition">跳過</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 底部導覽列 -->
+        <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-900/95 backdrop-blur-lg border-t border-slate-800 nav-safe-pb">
+            <div class="grid grid-cols-5 h-16">
+                <button onclick="switchTab('workout')" id="nav-workout" class="flex flex-col items-center justify-center gap-1 text-sky-400 transition">
+                    <i class="fa-solid fa-dumbbell text-base"></i>
+                    <span class="text-[10px] font-semibold">訓練</span>
+                </button>
+                <button onclick="switchTab('routines')" id="nav-routines" class="flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition">
+                    <i class="fa-solid fa-clipboard-list text-base"></i>
+                    <span class="text-[10px] font-semibold">課表</span>
+                </button>
+                <button onclick="switchTab('exercises')" id="nav-exercises" class="flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition">
+                    <i class="fa-solid fa-list-ul text-base"></i>
+                    <span class="text-[10px] font-semibold">動作庫</span>
+                </button>
+                <button onclick="switchTab('progress')" id="nav-progress" class="flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition">
+                    <i class="fa-solid fa-chart-line text-base"></i>
+                    <span class="text-[10px] font-semibold">進度</span>
+                </button>
+                <button onclick="switchTab('history')" id="nav-history" class="flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition">
+                    <i class="fa-solid fa-clock-rotate-left text-base"></i>
+                    <span class="text-[10px] font-semibold">歷史</span>
+                </button>
+            </div>
+        </nav>
+
+        <!-- ================= 彈跳視窗 (Modals) ================= -->
+
+        <!-- 1. 加入動作選擇器 Modal -->
+        <div id="modal-exercise-picker" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center">
+            <div class="w-full max-w-lg max-h-[85vh] bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-700 flex flex-col animate-slide-up">
+                <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                    <h3 id="picker-modal-title" class="text-base font-bold text-white">加入訓練動作</h3>
+                    <button onclick="closeModal('modal-exercise-picker')" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="p-3 border-b border-slate-800 space-y-2">
+                    <input id="picker-search" type="text" oninput="renderPickerList()" placeholder="搜尋動作名稱..." class="w-full h-10 px-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-500">
+                    <div id="picker-muscle-chips" class="flex gap-1.5 overflow-x-auto no-scrollbar"></div>
+                </div>
+                <div id="picker-list" class="flex-1 overflow-y-auto p-3 space-y-2">
+                    <!-- 動態生成 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. 新增 / 編輯動作 Modal (含動作備註) -->
+        <div id="modal-new-exercise" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center">
+            <div class="w-full max-w-lg bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-700 p-5 space-y-4 animate-slide-up safe-pb max-h-[90vh] overflow-y-auto">
+                <div class="flex items-center justify-between">
+                    <h3 id="ex-modal-title" class="text-base font-bold text-white">新增自訂動作</h3>
+                    <button onclick="closeModal('modal-new-exercise')" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <input type="hidden" id="edit-ex-id" value="">
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">動作名稱</label>
+                        <input id="new-ex-name" type="text" placeholder="例如：史密斯上斜胸推" class="w-full h-11 px-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-500">
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1">主要肌群</label>
+                            <select id="new-ex-muscle" class="w-full h-11 px-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-500">
+                                <option value="胸">胸</option>
+                                <option value="背">背</option>
+                                <option value="腿與臀">腿與臀</option>
+                                <option value="肩">肩</option>
+                                <option value="手臂">手臂</option>
+                                <option value="核心">核心</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1">預設重量單位</label>
+                            <select id="new-ex-unit" class="w-full h-11 px-3 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-500">
+                                <option value="kg">KG (公斤)</option>
+                                <option value="lbs">LBS (磅)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">動作備註 (選填，選到此動作時會自動顯示)</label>
+                        <input id="new-ex-note" type="text" placeholder="例如：椅高 4 格、離心控制 3 秒、手腕中立..." class="w-full h-10 px-3 rounded-xl bg-slate-800 border border-slate-700 text-xs text-amber-200 placeholder-slate-500 focus:outline-none focus:border-amber-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">示範動圖 GIF / 圖片網址 (選填)</label>
+                        <input id="new-ex-gif" type="url" oninput="previewExerciseFormImage()" placeholder="貼上 https://... .gif 或圖片連結" class="w-full h-10 px-3 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white focus:outline-none focus:border-sky-500">
+                    </div>
+                    <div class="flex items-center justify-between gap-3">
+                        <label class="flex-1 h-10 rounded-xl bg-slate-800 hover:bg-slate-750 border border-slate-700 text-xs font-semibold text-sky-400 flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-image"></i> 上傳本地 GIF / 圖片
+                            <input type="file" accept="image/*" onchange="handleExerciseImageUpload(event)" class="hidden">
+                        </label>
+                        <div id="ex-form-img-preview" class="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 overflow-hidden flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-dumbbell text-slate-600 text-sm"></i>
+                        </div>
+                    </div>
+                </div>
+                <button onclick="saveCustomOrEditedExercise()" class="w-full h-12 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm">儲存動作設定</button>
+            </div>
+        </div>
+
+        <!-- 3. 動作卡片右上角「齒輪選單」Modal -->
+        <div id="modal-exercise-gear" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center">
+            <div class="w-full max-w-lg bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-700 p-5 space-y-4 animate-slide-up safe-pb max-h-[88vh] overflow-y-auto">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                    <div>
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400">動作進階設定</span>
+                        <h3 id="gear-modal-ex-name" class="text-base font-bold text-white">動作名稱</h3>
+                    </div>
+                    <button onclick="closeModal('modal-exercise-gear')" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+
+                <!-- 功能 1: 設置專屬組間休息秒數 -->
+                <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-stopwatch text-sky-400"></i>
+                            <span class="text-sm font-bold text-white">專屬組間休息時間</span>
+                        </div>
+                        <span class="text-[11px] text-slate-400">以 5 秒為單位</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-3 pt-1">
+                        <button onclick="adjustGearRestSeconds(-5)" class="h-11 w-14 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-bold text-white active:scale-95 transition">-5s</button>
+                        <div class="flex-1 text-center">
+                            <span id="gear-rest-display" class="text-2xl font-extrabold font-mono text-sky-400">90</span>
+                            <span class="text-xs text-slate-400 ml-1">秒</span>
+                        </div>
+                        <button onclick="adjustGearRestSeconds(5)" class="h-11 w-14 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-bold text-white active:scale-95 transition">+5s</button>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1.5 pt-1">
+                        <button onclick="setGearRestSeconds(60)" class="h-8 rounded-lg bg-slate-800 text-xs text-slate-300 hover:bg-slate-700">60s</button>
+                        <button onclick="setGearRestSeconds(90)" class="h-8 rounded-lg bg-slate-800 text-xs text-slate-300 hover:bg-slate-700">90s</button>
+                        <button onclick="setGearRestSeconds(120)" class="h-8 rounded-lg bg-slate-800 text-xs text-slate-300 hover:bg-slate-700">120s</button>
+                        <button onclick="setGearRestSeconds(180)" class="h-8 rounded-lg bg-slate-800 text-xs text-slate-300 hover:bg-slate-700">180s</button>
+                    </div>
+                </div>
+
+                <!-- 功能 2: 設置備選動作 & 一鍵替換 -->
+                <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i class="fa-solid fa-repeat text-emerald-400"></i>
+                            <span class="text-sm font-bold text-white">備選動作設定與替換</span>
+                        </div>
+                        <span class="text-[10px] text-slate-400">器材佔用時可一鍵切換</span>
+                    </div>
+
+                    <div id="gear-alternatives-list" class="space-y-2">
+                        <!-- 動態生成 -->
+                    </div>
+
+                    <div class="flex gap-2 pt-1">
+                        <select id="gear-add-alt-select" class="flex-1 h-10 px-3 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white focus:outline-none focus:border-sky-500">
+                            <!-- 動態生成 -->
+                        </select>
+                        <button onclick="addAlternativeToGearExercise()" class="h-10 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shrink-0">
+                            加入備選
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 功能 3 & 4: 查看此動作成長歷史 / 移除動作 -->
+                <div class="grid grid-cols-2 gap-2.5 pt-1">
+                    <button onclick="openExerciseHistoryFromGear()" class="h-11 rounded-xl bg-slate-800 hover:bg-slate-750 border border-slate-700 text-sky-400 font-bold text-xs flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-chart-line"></i> 動作成長歷史
+                    </button>
+                    <button onclick="removeExerciseFromGear()" class="h-11 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-400 font-bold text-xs flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-trash-can"></i> 移除此動作
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. 單一動作「成長歷史」Modal -->
+        <div id="modal-exercise-history" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center">
+            <div class="w-full max-w-lg max-h-[88vh] bg-slate-900 rounded-t-3xl sm:rounded-3xl border border-slate-700 flex flex-col animate-slide-up safe-pb">
+                <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div id="ex-hist-thumb" class="w-11 h-11 rounded-xl bg-slate-800 overflow-hidden shrink-0 border border-slate-700"></div>
+                        <div>
+                            <h3 id="ex-hist-title" class="text-base font-bold text-white">動作名稱</h3>
+                            <p id="ex-hist-subtitle" class="text-xs text-slate-400">歷史成長紀錄與個人最佳成績</p>
+                        </div>
+                    </div>
+                    <button onclick="closeModal('modal-exercise-history')" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+
+                <div class="flex-1 overflow-y-auto p-4 space-y-4">
+                    <div class="grid grid-cols-3 gap-2">
+                        <div class="p-3 rounded-xl bg-slate-850 border border-slate-800 text-center">
+                            <div class="text-[10px] text-slate-400">最大重量</div>
+                            <div id="ex-hist-pr-weight" class="text-sm font-extrabold text-sky-400 mt-0.5">-</div>
+                        </div>
+                        <div class="p-3 rounded-xl bg-slate-850 border border-slate-800 text-center">
+                            <div class="text-[10px] text-slate-400">推估 1RM</div>
+                            <div id="ex-hist-pr-1rm" class="text-sm font-extrabold text-emerald-400 mt-0.5">-</div>
+                        </div>
+                        <div class="p-3 rounded-xl bg-slate-850 border border-slate-800 text-center">
+                            <div class="text-[10px] text-slate-400">累計訓練次數</div>
+                            <div id="ex-hist-sessions" class="text-sm font-extrabold text-amber-400 mt-0.5">0 次</div>
+                        </div>
+                    </div>
+
+                    <div class="p-3 rounded-2xl bg-slate-850 border border-slate-800">
+                        <div class="text-[11px] font-bold text-slate-400 mb-2">最大重量成長曲線</div>
+                        <div class="h-40 w-full">
+                            <canvas id="singleExerciseHistoryChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2.5">
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">歷次訓練組數明細</h4>
+                        <div id="ex-hist-records-list" class="space-y-2.5">
+                            <!-- 動態生成 -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 5. 動作示範 GIF 放大預覽 Modal -->
+        <div id="modal-gif-preview" class="hidden fixed inset-0 z-[55] bg-black/85 backdrop-blur-md flex items-center justify-center p-4" onclick="closeModal('modal-gif-preview')">
+            <div class="w-full max-w-sm bg-slate-900 rounded-3xl border border-slate-700 overflow-hidden shadow-2xl space-y-3 pb-4" onclick="event.stopPropagation()">
+                <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                    <div>
+                        <h4 id="gif-preview-title" class="text-base font-bold text-white">動作示範</h4>
+                        <span id="gif-preview-muscle" class="text-xs text-sky-400 font-semibold">目標肌群</span>
+                    </div>
+                    <button onclick="closeModal('modal-gif-preview')" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div id="gif-preview-media-box" class="w-full aspect-square bg-slate-950 flex items-center justify-center overflow-hidden">
+                </div>
+                <div class="px-4 flex justify-between items-center">
+                    <span class="text-xs text-slate-400">點擊背景或右上角關閉</span>
+                    <button id="gif-preview-history-btn" class="px-3 py-1.5 rounded-xl bg-sky-500/15 text-sky-400 text-xs font-bold">
+                        查看成長歷史 <i class="fa-solid fa-arrow-right ml-1"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6. 自訂確認/提示訊息 Modal -->
+        <div id="modal-dialog" class="hidden fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="w-full max-w-xs bg-slate-800 rounded-2xl border border-slate-700 p-5 text-center space-y-4 shadow-2xl">
+                <h4 id="dialog-title" class="text-base font-bold text-white">提示</h4>
+                <p id="dialog-message" class="text-xs text-slate-300 leading-relaxed"></p>
+                <div id="dialog-actions" class="flex gap-2 justify-center pt-1">
+                </div>
+            </div>
+        </div>
+
+        <!-- Toast 輕提示 -->
+        <div id="toast" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[70] px-4 py-2.5 rounded-full bg-slate-800 border border-slate-600 text-white text-xs font-semibold shadow-2xl flex items-center gap-2 whitespace-nowrap">
+            <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400"></i>
+            <span id="toast-text">已完成</span>
+        </div>
+
+    </div>
+
+    <!-- ================= 核心 JavaScript 邏輯 ================= -->
+    <script>
+        const STORAGE_KEYS = {
+            EXERCISES: 'ironlog_exercises_v3',
+            TEMPLATES: 'ironlog_templates_v3',
+            HISTORY: 'ironlog_history_v3',
+            DRAFT: 'ironlog_draft_v3',
+            EX_PREFS: 'ironlog_prefs_v3' // 每個動作獨立偏好：{ [exId]: { unit: 'kg'|'lbs', restSeconds: 90, alternatives: [], note: '' } }
+        };
+
+        const KG_TO_LBS = 2.20462;
+        const MUSCLE_GROUPS = ['全部', '胸', '背', '腿與臀', '肩', '手臂', '核心'];
+
+        const DEFAULT_EXERCISES = [
+            // 胸
+            { id: 'ex_chest_1', name: '機械胸推', muscle: '胸', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Chest-Press-Machine.gif' },
+            { id: 'ex_chest_6', name: '器械上斜胸推', muscle: '胸', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Incline-Chest-Press-Machine.gif' },
+            { id: 'ex_chest_2', name: '槓鈴臥推', muscle: '胸', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Barbell-Bench-Press.gif' },
+            { id: 'ex_chest_3', name: '啞鈴上斜臥推', muscle: '胸', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Incline-Dumbbell-Press.gif' },
+            { id: 'ex_chest_4', name: '蝴蝶機夾胸', muscle: '胸', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Pec-Deck-Fly.gif' },
+            { id: 'ex_chest_5', name: '雙槓撐體', muscle: '胸', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Chest-Dips.gif' },
+            // 背
+            { id: 'ex_back_1', name: '寬距高位下拉', muscle: '背', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Lat-Pulldown.gif' },
+            { id: 'ex_back_7', name: '窄距反手高位下拉', muscle: '背', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/04/Reverse-Lat-Pulldown.gif' },
+            { id: 'ex_back_8', name: '器械坐姿划船', muscle: '背', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Seated-Row-Machine.gif' },
+            { id: 'ex_back_2', name: '雙手一般划船', muscle: '背', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Seated-Cable-Row.gif' },
+            { id: 'ex_back_3', name: '單手寬距划船', muscle: '背', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/One-Arm-Dumbbell-Row.gif' },
+            { id: 'ex_back_5', name: '直臂下壓', muscle: '背', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Rope-Straight-Arm-Pulldown.gif' },
+            { id: 'ex_back_6', name: '引體向上', muscle: '背', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Pull-up.gif' },
+            // 腿與臀
+            { id: 'ex_leg_1', name: '高位哈克深蹲', muscle: '腿與臀', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Sled-Hack-Squat.gif' },
+            { id: 'ex_leg_2', name: '腿推機', muscle: '腿與臀', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2015/11/Leg-Press.gif' },
+            { id: 'ex_leg_3', name: '坐姿腿屈伸', muscle: '腿與臀', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/LEG-EXTENSION.gif' },
+            { id: 'ex_leg_4', name: '坐姿腿後勾', muscle: '腿與臀', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/08/Seated-Leg-Curl.gif' },
+            { id: 'ex_leg_5', name: '羅馬尼亞硬舉 (RDL)', muscle: '腿與臀', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Barbell-Romanian-Deadlift.gif' },
+            { id: 'ex_leg_6', name: '坐姿髖外展', muscle: '腿與臀', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/HiP-ABDUCTION-MACHINE.gif' },
+            { id: 'ex_leg_7', name: '站姿提踵', muscle: '腿與臀', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Dumbbell-Calf-Raise.gif' },
+            // 肩
+            { id: 'ex_shd_5', name: '悍馬機側平舉(中束)', muscle: '肩', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/06/Lateral-Raise-Machine.gif' },
+            { id: 'ex_shd_6', name: '器械坐姿肩推(前中束)', muscle: '肩', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/04/Lever-Shoulder-Press.gif' },
+            { id: 'ex_shd_3', name: '蝴蝶機反向飛鳥(後束)', muscle: '肩', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Rear-Delt-Machine-Flys.gif' },
+            { id: 'ex_shd_1', name: '啞鈴側平舉', muscle: '肩', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Dumbbell-Lateral-Raise.gif' },
+            { id: 'ex_shd_4', name: '繩索面拉', muscle: '肩', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Face-Pull.gif' },
+            // 手臂
+            { id: 'ex_arm_5', name: '上斜啞鈴彎舉(優先)', muscle: '手臂', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Seated-Incline-Dumbbell-Curl.gif' },
+            { id: 'ex_arm_6', name: 'EZ槓二頭彎舉', muscle: '手臂', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/08/Reverse-Grip-EZ-Bar-Curl.gif' },
+            { id: 'ex_arm_7', name: '器械三頭下壓', muscle: '手臂', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/04/Lever-Overhand-Triceps-Dip.gif' },
+            { id: 'ex_arm_1', name: '啞鈴二頭彎舉', muscle: '手臂', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Dumbbell-Curl.gif' },
+            { id: 'ex_arm_3', name: '繩索三頭下壓', muscle: '手臂', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Pushdown.gif' },
+            { id: 'ex_arm_4', name: '過頭三頭伸展', muscle: '手臂', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/04/Cable-Rope-Overhead-Triceps-Extension.gif' },
+            // 核心
+            { id: 'ex_core_3', name: '器械捲腹', muscle: '核心', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2022/10/Seated-Ab-Crunch-Machine.gif' },
+            { id: 'ex_core_1', name: '繩索卷腹', muscle: '核心', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Kneeling-Cable-Crunch.gif' },
+            { id: 'ex_core_2', name: '懸垂抬腿', muscle: '核心', defaultUnit: 'kg', gifUrl: 'https://fitnessprogramer.com/wp-content/uploads/2021/02/Hanging-Knee-Raises.gif' }
+        ];
+
+        const DEFAULT_TEMPLATES = [
+            {
+                id: 'tpl_mon',
+                title: '週一：胸肩腿 (高位哈克)',
+                desc: '高位哈克深蹲、器械上斜胸推、機械胸推、悍馬機側平舉(中束)',
+                exercises: [
+                    { exerciseId: 'ex_leg_1', unit: 'kg', restSeconds: 150, alternatives: ['ex_leg_2'], sets: [{ type: 'warmup', weightKg: 40, reps: 10 }, { type: 'normal', weightKg: 90, reps: 10 }, { type: 'normal', weightKg: 90, reps: 10 }] },
+                    { exerciseId: 'ex_chest_6', unit: 'kg', restSeconds: 120, alternatives: ['ex_chest_3'], sets: [{ type: 'warmup', weightKg: 20, reps: 12 }, { type: 'normal', weightKg: 50, reps: 10 }, { type: 'normal', weightKg: 50, reps: 10 }] },
+                    { exerciseId: 'ex_chest_1', unit: 'kg', restSeconds: 90, alternatives: ['ex_chest_4'], sets: [{ type: 'normal', weightKg: 60, reps: 10 }, { type: 'normal', weightKg: 60, reps: 10 }] },
+                    { exerciseId: 'ex_shd_5', unit: 'kg', restSeconds: 75, alternatives: ['ex_shd_1'], sets: [{ type: 'normal', weightKg: 15, reps: 12 }, { type: 'normal', weightKg: 15, reps: 12 }, { type: 'drop', weightKg: 15, reps: 12, drops: [{ weightKg: 10, reps: 12 }, { weightKg: 7.5, reps: 15 }] }] }
+                ]
+            },
+            {
+                id: 'tpl_wed',
+                title: '週三：背肩手臂',
+                desc: '寬距高位下拉、器械坐姿划船、蝴蝶機反向飛鳥(後束)、上斜啞鈴彎舉(優先)、器械三頭下壓',
+                exercises: [
+                    { exerciseId: 'ex_back_1', unit: 'kg', restSeconds: 120, alternatives: ['ex_back_7', 'ex_back_6'], sets: [{ type: 'warmup', weightKg: 30, reps: 12 }, { type: 'normal', weightKg: 55, reps: 10 }, { type: 'normal', weightKg: 55, reps: 10 }] },
+                    { exerciseId: 'ex_back_8', unit: 'kg', restSeconds: 90, alternatives: ['ex_back_3'], sets: [{ type: 'normal', weightKg: 50, reps: 10 }, { type: 'normal', weightKg: 50, reps: 10 }] },
+                    { exerciseId: 'ex_shd_3', unit: 'kg', restSeconds: 75, alternatives: ['ex_shd_4'], sets: [{ type: 'normal', weightKg: 35, reps: 12 }, { type: 'normal', weightKg: 35, reps: 12 }] },
+                    { exerciseId: 'ex_arm_5', unit: 'kg', restSeconds: 75, alternatives: ['ex_arm_6'], sets: [{ type: 'normal', weightKg: 12, reps: 10 }, { type: 'normal', weightKg: 12, reps: 10 }] },
+                    { exerciseId: 'ex_arm_7', unit: 'kg', restSeconds: 75, alternatives: ['ex_arm_3'], sets: [{ type: 'normal', weightKg: 45, reps: 12 }, { type: 'normal', weightKg: 45, reps: 12 }] }
+                ]
+            },
+            {
+                id: 'tpl_fri',
+                title: '週五：胸腿核心 (坐姿外展)',
+                desc: '機械胸推、蝴蝶機夾胸、羅馬尼亞硬舉 (RDL)、坐姿髖外展、器械捲腹',
+                exercises: [
+                    { exerciseId: 'ex_chest_1', unit: 'kg', restSeconds: 120, alternatives: ['ex_chest_6'], sets: [{ type: 'normal', weightKg: 62.5, reps: 10 }, { type: 'normal', weightKg: 62.5, reps: 10 }] },
+                    { exerciseId: 'ex_chest_4', unit: 'kg', restSeconds: 90, alternatives: ['ex_chest_3'], sets: [{ type: 'normal', weightKg: 45, reps: 12 }, { type: 'normal', weightKg: 45, reps: 12 }] },
+                    { exerciseId: 'ex_leg_5', unit: 'kg', restSeconds: 150, alternatives: ['ex_leg_4'], sets: [{ type: 'warmup', weightKg: 40, reps: 10 }, { type: 'normal', weightKg: 80, reps: 10 }, { type: 'normal', weightKg: 80, reps: 10 }] },
+                    { exerciseId: 'ex_leg_6', unit: 'kg', restSeconds: 75, alternatives: ['ex_leg_3'], sets: [{ type: 'normal', weightKg: 55, reps: 15 }, { type: 'normal', weightKg: 55, reps: 15 }] },
+                    { exerciseId: 'ex_core_3', unit: 'kg', restSeconds: 60, alternatives: ['ex_core_1'], sets: [{ type: 'normal', weightKg: 35, reps: 15 }, { type: 'normal', weightKg: 35, reps: 15 }] }
+                ]
+            }
+        ];
+
+        let state = {
+            exercises: [],
+            templates: [],
+            history: [],
+            exPrefs: {},
+            activeWorkout: null,
+            editingTemplate: null,
+            pickerTarget: 'workout',
+            pickerMuscleFilter: '全部',
+            selectedMuscleFilter: '全部',
+            progressMetric: 'maxWeight',
+            progressChartUnit: 'kg',
+            gearContext: null,
+            workoutTimerInterval: null,
+            restTimerInterval: null,
+            restTimeLeft: 0,
+            chartInstance: null,
+            singleExChartInstance: null
+        };
+
+        window.onload = function () {
+            loadData();
+            renderQuickTemplatesOnWorkout();
+            renderRoutinesList();
+            renderMuscleFilterChips();
+            renderExerciseLibrary();
+            populateProgressSelect();
+            renderHistoryList();
+
+            if (state.activeWorkout) {
+                showActiveWorkoutUI();
+            }
+        };
+
+        function loadData() {
+            const savedEx = localStorage.getItem(STORAGE_KEYS.EXERCISES);
+            state.exercises = savedEx ? JSON.parse(savedEx) : [...DEFAULT_EXERCISES];
+            if (!savedEx) localStorage.setItem(STORAGE_KEYS.EXERCISES, JSON.stringify(state.exercises));
+
+            const savedTpl = localStorage.getItem(STORAGE_KEYS.TEMPLATES);
+            state.templates = savedTpl ? JSON.parse(savedTpl) : JSON.parse(JSON.stringify(DEFAULT_TEMPLATES));
+            if (!savedTpl) localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(state.templates));
+
+            const savedPrefs = localStorage.getItem(STORAGE_KEYS.EX_PREFS);
+            state.exPrefs = savedPrefs ? JSON.parse(savedPrefs) : {};
+
+            const savedHist = localStorage.getItem(STORAGE_KEYS.HISTORY);
+            if (savedHist) {
+                state.history = JSON.parse(savedHist);
+            } else {
+                state.history = generateMockHistory();
+                localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history));
+            }
+
+            const savedDraft = localStorage.getItem(STORAGE_KEYS.DRAFT);
+            if (savedDraft) {
+                state.activeWorkout = JSON.parse(savedDraft);
+            }
+        }
+
+        function getExercisePref(exId) {
+            if (!state.exPrefs[exId]) {
+                const exInfo = state.exercises.find(e => e.id === exId);
+                state.exPrefs[exId] = {
+                    unit: exInfo?.defaultUnit || 'kg',
+                    restSeconds: 90,
+                    alternatives: [],
+                    note: ''
+                };
+            }
+            if (state.exPrefs[exId].note === undefined) {
+                state.exPrefs[exId].note = '';
+            }
+            return state.exPrefs[exId];
+        }
+
+        function saveExercisePrefs() {
+            localStorage.setItem(STORAGE_KEYS.EX_PREFS, JSON.stringify(state.exPrefs));
+        }
+
+        function generateMockHistory() {
+            const now = Date.now();
+            const day = 86400000;
+            return [
+                {
+                    id: 'mock_1',
+                    title: '週一：胸肩腿 (高位哈克)',
+                    date: new Date(now - 28 * day).toISOString(),
+                    durationSec: 3420,
+                    exercises: [
+                        { exerciseId: 'ex_leg_1', name: '高位哈克深蹲', muscle: '腿與臀', unit: 'kg', sets: [{ type: 'warmup', weight: 40, reps: 10 }, { type: 'normal', weight: 80, reps: 10 }, { type: 'normal', weight: 80, reps: 9 }] },
+                        { exerciseId: 'ex_chest_6', name: '器械上斜胸推', muscle: '胸', unit: 'kg', sets: [{ type: 'warmup', weight: 20, reps: 12 }, { type: 'normal', weight: 45, reps: 10 }, { type: 'normal', weight: 45, reps: 10 }] },
+                        { exerciseId: 'ex_back_1', name: '寬距高位下拉', muscle: '背', unit: 'kg', sets: [{ type: 'normal', weight: 45, reps: 12 }, { type: 'normal', weight: 50, reps: 10 }] }
+                    ]
+                },
+                {
+                    id: 'mock_2',
+                    title: '週一：胸肩腿 (高位哈克)',
+                    date: new Date(now - 21 * day).toISOString(),
+                    durationSec: 3600,
+                    exercises: [
+                        { exerciseId: 'ex_leg_1', name: '高位哈克深蹲', muscle: '腿與臀', unit: 'kg', sets: [{ type: 'warmup', weight: 40, reps: 10 }, { type: 'normal', weight: 85, reps: 10 }, { type: 'normal', weight: 85, reps: 10 }] },
+                        { exerciseId: 'ex_chest_6', name: '器械上斜胸推', muscle: '胸', unit: 'kg', sets: [{ type: 'warmup', weight: 20, reps: 12 }, { type: 'normal', weight: 47.5, reps: 10 }, { type: 'normal', weight: 47.5, reps: 9 }] },
+                        { exerciseId: 'ex_back_1', name: '寬距高位下拉', muscle: '背', unit: 'kg', sets: [{ type: 'normal', weight: 50, reps: 11 }, { type: 'normal', weight: 50, reps: 10 }] }
+                    ]
+                },
+                {
+                    id: 'mock_3',
+                    title: '週一：胸肩腿 (高位哈克)',
+                    date: new Date(now - 14 * day).toISOString(),
+                    durationSec: 3780,
+                    exercises: [
+                        { exerciseId: 'ex_leg_1', name: '高位哈克深蹲', muscle: '腿與臀', unit: 'kg', sets: [{ type: 'warmup', weight: 50, reps: 8 }, { type: 'normal', weight: 90, reps: 10 }, { type: 'normal', weight: 90, reps: 9 }] },
+                        { exerciseId: 'ex_chest_6', name: '器械上斜胸推', muscle: '胸', unit: 'kg', sets: [{ type: 'normal', weight: 50, reps: 10 }, { type: 'normal', weight: 50, reps: 10 }, { type: 'drop', weight: 50, reps: 10, drops: [{ weight: 35, reps: 12 }, { weight: 25, reps: 15 }] }] },
+                        { exerciseId: 'ex_back_1', name: '寬距高位下拉', muscle: '背', unit: 'kg', sets: [{ type: 'normal', weight: 52.5, reps: 10 }, { type: 'normal', weight: 52.5, reps: 9 }] }
+                    ]
+                },
+                {
+                    id: 'mock_4',
+                    title: '週一：胸肩腿 (高位哈克)',
+                    date: new Date(now - 7 * day).toISOString(),
+                    durationSec: 3540,
+                    exercises: [
+                        { exerciseId: 'ex_leg_1', name: '高位哈克深蹲', muscle: '腿與臀', unit: 'kg', sets: [{ type: 'warmup', weight: 50, reps: 8 }, { type: 'normal', weight: 95, reps: 10 }, { type: 'normal', weight: 95, reps: 10 }] },
+                        { exerciseId: 'ex_chest_6', name: '器械上斜胸推', muscle: '胸', unit: 'kg', sets: [{ type: 'normal', weight: 52.5, reps: 10 }, { type: 'normal', weight: 52.5, reps: 9 }, { type: 'drop', weight: 52.5, reps: 8, drops: [{ weight: 37.5, reps: 14 }, { weight: 27.5, reps: 16 }] }] },
+                        { exerciseId: 'ex_back_1', name: '寬距高位下拉', muscle: '背', unit: 'kg', sets: [{ type: 'normal', weight: 55, reps: 10 }, { type: 'normal', weight: 55, reps: 10 }] }
+                    ]
+                }
+            ];
+        }
+
+        function toDisplayWeight(kgVal, targetUnit = 'kg') {
+            if (kgVal === '' || kgVal === null || kgVal === undefined || isNaN(kgVal)) return '';
+            const num = parseFloat(kgVal);
+            if (targetUnit === 'lbs') return Math.round(num * KG_TO_LBS * 10) / 10;
+            return Math.round(num * 10) / 10;
+        }
+
+        function toKgWeight(displayVal, sourceUnit = 'kg') {
+            if (displayVal === '' || displayVal === null || displayVal === undefined || isNaN(displayVal)) return '';
+            const num = parseFloat(displayVal);
+            if (sourceUnit === 'lbs') return num / KG_TO_LBS;
+            return num;
+        }
+
+        function getFallbackMuscleSVG(muscle) {
+            const colors = {
+                '胸': '#38bdf8', '背': '#34d399', '腿與臀': '#fbbf24',
+                '肩': '#a78bfa', '手臂': '#fb7185', '核心': '#2dd4bf'
+            };
+            const color = colors[muscle] || '#38bdf8';
+            return `
+                <div class="w-full h-full bg-slate-800 flex flex-col items-center justify-center relative overflow-hidden">
+                    <svg viewBox="0 0 64 64" class="w-4/5 h-4/5">
+                        <line x1="12" y1="22" x2="52" y2="22" stroke="#475569" stroke-width="3" stroke-linecap="round" class="svg-rep-anim"/>
+                        <rect x="8" y="16" width="5" height="12" rx="2" fill="${color}" class="svg-rep-anim"/>
+                        <rect x="51" y="16" width="5" height="12" rx="2" fill="${color}" class="svg-rep-anim"/>
+                        <circle cx="32" cy="40" r="10" fill="${color}" fill-opacity="0.22" class="svg-rep-anim"/>
+                        <circle cx="32" cy="40" r="5" fill="${color}"/>
+                    </svg>
+                </div>
+            `;
+        }
+
+        function renderExerciseMediaHTML(exInfo, sizeClass = 'w-12 h-12', clickable = true) {
+            const safeEx = exInfo || { id: '', name: '動作', muscle: '胸', gifUrl: '' };
+            const clickAttr = clickable ? `onclick="openGifPreviewModal('${safeEx.id}')"` : '';
+            const cursorClass = clickable ? 'cursor-pointer active:scale-95 transition' : '';
+
+            if (safeEx.gifUrl) {
+                return `
+                    <div ${clickAttr} class="${sizeClass} rounded-xl bg-white/95 border border-slate-700 overflow-hidden shrink-0 relative ${cursorClass}">
+                        <img src="${safeEx.gifUrl}" alt="${safeEx.name}" loading="lazy"
+                            onerror="this.parentElement.innerHTML = getFallbackMuscleSVG('${safeEx.muscle}')"
+                            class="w-full h-full object-cover">
+                    </div>
+                `;
+            }
+            return `
+                <div ${clickAttr} class="${sizeClass} rounded-xl border border-slate-700 overflow-hidden shrink-0 ${cursorClass}">
+                    ${getFallbackMuscleSVG(safeEx.muscle)}
+                </div>
+            `;
+        }
+
+        function openGifPreviewModal(exId) {
+            const exInfo = state.exercises.find(e => e.id === exId);
+            if (!exInfo) return;
+            document.getElementById('gif-preview-title').textContent = exInfo.name;
+            document.getElementById('gif-preview-muscle').textContent = `目標肌群：${exInfo.muscle}`;
+            const box = document.getElementById('gif-preview-media-box');
+            if (exInfo.gifUrl) {
+                box.innerHTML = `<img src="${exInfo.gifUrl}" alt="${exInfo.name}" onerror="this.parentElement.innerHTML = getFallbackMuscleSVG('${exInfo.muscle}')" class="w-full h-full object-contain bg-white">`;
+            } else {
+                box.innerHTML = getFallbackMuscleSVG(exInfo.muscle);
+            }
+            document.getElementById('gif-preview-history-btn').onclick = () => {
+                closeModal('modal-gif-preview');
+                openSingleExerciseHistoryModal(exId);
+            };
+            document.getElementById('modal-gif-preview').classList.remove('hidden');
+        }
+
+        function switchTab(tabName) {
+            const tabs = ['workout', 'routines', 'exercises', 'progress', 'history'];
+            const titles = {
+                workout: '訓練', routines: '課表管理', exercises: '動作庫',
+                progress: '成長進度', history: '歷史紀錄'
+            };
+
+            tabs.forEach(t => {
+                document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabName);
+                const navBtn = document.getElementById(`nav-${t}`);
+                navBtn.className = t === tabName
+                    ? 'flex flex-col items-center justify-center gap-1 text-sky-400 transition'
+                    : 'flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-200 transition';
+            });
+
+            document.getElementById('header-title').textContent = titles[tabName];
+
+            const isWorkoutActive = tabName === 'workout' && Boolean(state.activeWorkout);
+            document.getElementById('finish-workout-top-btn').classList.toggle('hidden', !isWorkoutActive);
+            document.getElementById('header-new-template-btn').classList.toggle('hidden', tabName !== 'routines' || Boolean(state.editingTemplate));
+
+            if (tabName === 'workout') {
+                renderQuickTemplatesOnWorkout();
+            } else if (tabName === 'routines') {
+                renderRoutinesList();
+            } else if (tabName === 'exercises') {
+                renderExerciseLibrary();
+            } else if (tabName === 'progress') {
+                populateProgressSelect();
+                renderProgressChart();
+            } else if (tabName === 'history') {
+                renderHistoryList();
+            }
+        }
+
+        function renderQuickTemplatesOnWorkout() {
+            const container = document.getElementById('workout-templates-quick-list');
+            if (state.templates.length === 0) {
+                container.innerHTML = `<div class="p-6 text-center rounded-2xl border border-dashed border-slate-700 text-xs text-slate-400">尚無課表，請前往「課表」分頁建立</div>`;
+                return;
+            }
+            container.innerHTML = state.templates.map(tpl => {
+                const exNames = tpl.exercises.map(item => {
+                    const info = state.exercises.find(e => e.id === item.exerciseId);
+                    return info ? info.name : '';
+                }).filter(Boolean).join('、');
+
+                return `
+                    <div class="p-4 rounded-2xl bg-slate-850 hover:bg-slate-800 border border-slate-800 transition flex items-center justify-between gap-3">
+                        <div onclick="startTemplateWorkout('${tpl.id}')" class="flex-1 cursor-pointer min-w-0">
+                            <h4 class="text-sm font-bold text-white mb-1 truncate">${tpl.title}</h4>
+                            <p class="text-xs text-slate-400 line-clamp-1">${tpl.desc || exNames || '尚無動作'}</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button onclick="editTemplateShortcut('${tpl.id}')" title="編輯此課表" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center">
+                                <i class="fa-solid fa-pen text-xs"></i>
+                            </button>
+                            <button onclick="startTemplateWorkout('${tpl.id}')" title="開始訓練" class="w-9 h-9 rounded-xl bg-sky-500 text-slate-950 flex items-center justify-center shadow-md shadow-sky-500/20">
+                                <i class="fa-solid fa-play text-xs"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function editTemplateShortcut(tplId) {
+            switchTab('routines');
+            openTemplateEditor(tplId);
+        }
+
+        function startEmptyWorkout() {
+            state.activeWorkout = {
+                title: '肌肥大自由訓練',
+                startTime: Date.now(),
+                exercises: []
+            };
+            saveDraft();
+            showActiveWorkoutUI();
+        }
+
+        function startTemplateWorkout(templateId) {
+            const tpl = state.templates.find(t => t.id === templateId);
+            if (!tpl) return;
+
+            const workoutExercises = tpl.exercises.map(tplEx => {
+                const exInfo = state.exercises.find(e => e.id === tplEx.exerciseId);
+                if (!exInfo) return null;
+                const pref = getExercisePref(exInfo.id);
+                const prevSets = getLastSetsForExercise(exInfo.id);
+
+                const sets = (tplEx.sets && tplEx.sets.length > 0)
+                    ? tplEx.sets.map((s, idx) => {
+                        const prevDrops = prevSets?.[idx]?.drops;
+                        let drops = [];
+                        if (s.type === 'drop') {
+                            if (Array.isArray(s.drops) && s.drops.length > 0) {
+                                drops = s.drops.map(d => ({
+                                    weightKg: d.weightKg !== undefined ? d.weightKg : (d.weight ?? ''),
+                                    reps: d.reps ?? ''
+                                }));
+                            } else if (Array.isArray(prevDrops) && prevDrops.length > 0) {
+                                drops = prevDrops.map(d => ({
+                                    weightKg: d.weight ?? '',
+                                    reps: d.reps ?? ''
+                                }));
+                            } else {
+                                drops = [{ weightKg: '', reps: '' }];
+                            }
+                        }
+                        return {
+                            type: s.type || 'normal',
+                            weightKg: s.weightKg !== '' && s.weightKg !== undefined ? s.weightKg : (prevSets?.[idx]?.weight ?? ''),
+                            reps: s.reps !== '' && s.reps !== undefined ? s.reps : (prevSets?.[idx]?.reps ?? ''),
+                            drops,
+                            done: false
+                        };
+                    })
+                    : createWorkoutExerciseObject(exInfo).sets;
+
+                return {
+                    exerciseId: exInfo.id,
+                    name: exInfo.name,
+                    muscle: exInfo.muscle,
+                    unit: tplEx.unit || pref.unit || 'kg',
+                    restSeconds: tplEx.restSeconds || pref.restSeconds || 90,
+                    alternatives: tplEx.alternatives ? [...tplEx.alternatives] : [...(pref.alternatives || [])],
+                    note: pref.note || tplEx.note || '',
+                    sets
+                };
+            }).filter(Boolean);
+
+            state.activeWorkout = {
+                title: tpl.title,
+                startTime: Date.now(),
+                exercises: workoutExercises
+            };
+            saveDraft();
+            switchTab('workout');
+            showActiveWorkoutUI();
+        }
+
+        function createWorkoutExerciseObject(exInfo) {
+            const pref = getExercisePref(exInfo.id);
+            const prevSets = getLastSetsForExercise(exInfo.id);
+            let initialSets = [];
+            if (prevSets && prevSets.length > 0) {
+                initialSets = prevSets.map(s => ({
+                    type: s.type || 'normal',
+                    weightKg: s.weight,
+                    reps: s.reps,
+                    drops: Array.isArray(s.drops) ? s.drops.map(d => ({ weightKg: d.weight ?? '', reps: d.reps ?? '' })) : [],
+                    done: false
+                }));
+            } else {
+                initialSets = [
+                    { type: 'normal', weightKg: '', reps: '', drops: [], done: false },
+                    { type: 'normal', weightKg: '', reps: '', drops: [], done: false },
+                    { type: 'normal', weightKg: '', reps: '', drops: [], done: false }
+                ];
+            }
+            return {
+                exerciseId: exInfo.id,
+                name: exInfo.name,
+                muscle: exInfo.muscle,
+                unit: pref.unit || 'kg',
+                restSeconds: pref.restSeconds || 90,
+                alternatives: [...(pref.alternatives || [])],
+                note: pref.note || '',
+                sets: initialSets
+            };
+        }
+
+        function showActiveWorkoutUI() {
+            document.getElementById('workout-empty-state').classList.add('hidden');
+            document.getElementById('workout-active-state').classList.remove('hidden');
+            document.getElementById('workout-timer-badge').classList.remove('hidden');
+            document.getElementById('finish-workout-top-btn').classList.remove('hidden');
+            document.getElementById('active-workout-title').value = state.activeWorkout.title;
+
+            startWorkoutTimer();
+            renderExerciseCardsList('workout');
+        }
+
+        function startWorkoutTimer() {
+            clearInterval(state.workoutTimerInterval);
+            const update = () => {
+                if (!state.activeWorkout) return;
+                const diffSec = Math.floor((Date.now() - state.activeWorkout.startTime) / 1000);
+                const m = String(Math.floor(diffSec / 60)).padStart(2, '0');
+                const s = String(diffSec % 60).padStart(2, '0');
+                document.getElementById('workout-duration').textContent = `${m}:${s}`;
+            };
+            update();
+            state.workoutTimerInterval = setInterval(update, 1000);
+        }
+
+        function saveDraft() {
+            if (!state.activeWorkout) {
+                localStorage.removeItem(STORAGE_KEYS.DRAFT);
+                return;
+            }
+            const titleInput = document.getElementById('active-workout-title');
+            if (titleInput) state.activeWorkout.title = titleInput.value;
+            localStorage.setItem(STORAGE_KEYS.DRAFT, JSON.stringify(state.activeWorkout));
+        }
+
+        function escapeAttr(str) {
+            return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        // ---- 通用動作卡片渲染器 (同時服務「進行中訓練」與「課表細項編輯器」) ----
+        function renderExerciseCardsList(mode) {
+            const isWorkout = mode === 'workout';
+            const container = document.getElementById(isWorkout ? 'active-exercises-container' : 'editor-exercises-container');
+            const exList = isWorkout ? state.activeWorkout?.exercises : state.editingTemplate?.exercises;
+
+            if (!exList || exList.length === 0) {
+                container.innerHTML = `<div class="p-8 text-center rounded-2xl border border-dashed border-slate-700 text-slate-400 text-sm">點擊下方「+ 加入動作」開始規劃組數與重量</div>`;
+                return;
+            }
+
+            container.innerHTML = exList.map((ex, exIdx) => {
+                const exInfo = state.exercises.find(e => e.id === ex.exerciseId) || { id: ex.exerciseId, name: ex.name, muscle: ex.muscle, gifUrl: '' };
+                const pref = getExercisePref(ex.exerciseId);
+                const unit = ex.unit || 'kg';
+                const restSec = ex.restSeconds || 90;
+                const currentNote = pref.note !== undefined ? pref.note : (ex.note || '');
+                const prevSets = getLastSetsForExercise(ex.exerciseId) || [];
+                const pr = getExercisePR(ex.exerciseId);
+
+                const setsHtml = ex.sets.map((s, setIdx) => {
+                    const prevSet = prevSets[setIdx];
+                    const prevText = prevSet ? `${toDisplayWeight(prevSet.weight, unit)}×${prevSet.reps}` : '-';
+                    const displayW = toDisplayWeight(s.weightKg, unit);
+
+                    const currentWKg = parseFloat(s.weightKg) || 0;
+                    const isPR = isWorkout && s.type !== 'warmup' && currentWKg > 0 && pr.maxWeight > 0 && currentWKg > pr.maxWeight;
+
+                    let selectColor = 'bg-slate-700 text-slate-100';
+                    if (s.type === 'warmup') selectColor = 'bg-amber-500/20 text-amber-400 border-amber-500/40';
+                    if (s.type === 'drop') selectColor = 'bg-rose-500/20 text-rose-400 border-rose-500/40';
+
+                    const rowDoneClass = (isWorkout && s.done) ? 'bg-emerald-500/10' : 'bg-transparent';
+
+                    const rightActionHtml = isWorkout
+                        ? `<button onclick="toggleSetDone(${exIdx}, ${setIdx})" class="h-10 w-10 mx-auto rounded-lg flex items-center justify-center transition active:scale-90 ${s.done ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20' : 'bg-slate-800 border border-slate-700 text-slate-400'}">
+                               <i class="fa-solid fa-check text-sm"></i>
+                           </button>`
+                        : `<button onclick="removeSpecificSet('${mode}', ${exIdx}, ${setIdx})" class="h-10 w-9 mx-auto rounded-lg bg-slate-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 flex items-center justify-center transition">
+                               <i class="fa-solid fa-xmark text-xs"></i>
+                           </button>`;
+
+                    // ★ 新增：遞減組獨立小記區塊 (遞減1、遞減2、遞減3...)
+                    let dropsHtml = '';
+                    if (s.type === 'drop') {
+                        if (!Array.isArray(s.drops)) s.drops = [{ weightKg: '', reps: '' }];
+                        const prevDrops = Array.isArray(prevSet?.drops) ? prevSet.drops : [];
+
+                        const dropRowsHtml = s.drops.map((d, dropIdx) => {
+                            const displayDropW = toDisplayWeight(d.weightKg, unit);
+                            const prevDrop = prevDrops[dropIdx];
+                            const prevDropText = prevDrop ? `${toDisplayWeight(prevDrop.weight, unit)}×${prevDrop.reps}` : '-';
+
+                            return `
+                                <div class="grid grid-cols-[56px_1fr_72px_58px_42px] gap-1.5 items-center py-1 px-1 rounded-lg bg-rose-500/5 border border-rose-500/15">
+                                    <div class="text-center text-[11px] font-bold text-rose-300">遞減${dropIdx + 1}</div>
+                                    <div class="text-center text-[11px] text-rose-300/60 font-mono truncate">${prevDropText}</div>
+                                    <input type="number" inputmode="decimal" step="0.5" placeholder="0" value="${displayDropW}"
+                                        oninput="updateDropWeight('${mode}', ${exIdx}, ${setIdx}, ${dropIdx}, this.value)"
+                                        class="h-8 w-full rounded-lg bg-slate-900/90 border border-rose-500/30 text-center text-xs font-bold text-rose-100 focus:outline-none focus:border-rose-400">
+                                    <input type="number" inputmode="numeric" placeholder="0" value="${d.reps ?? ''}"
+                                        oninput="updateDropReps('${mode}', ${exIdx}, ${setIdx}, ${dropIdx}, this.value)"
+                                        class="h-8 w-full rounded-lg bg-slate-900/90 border border-rose-500/30 text-center text-xs font-bold text-rose-100 focus:outline-none focus:border-rose-400">
+                                    <button onclick="removeDropEntry('${mode}', ${exIdx}, ${setIdx}, ${dropIdx})" title="刪除此遞減"
+                                        class="h-8 w-8 mx-auto rounded-lg bg-slate-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 flex items-center justify-center transition">
+                                        <i class="fa-solid fa-xmark text-[10px]"></i>
+                                    </button>
+                                </div>
+                            `;
+                        }).join('');
+
+                        dropsHtml = `
+                            <div class="ml-1 pl-2 border-l-2 border-rose-500/40 space-y-1.5 mt-1 mb-1">
+                                ${dropRowsHtml}
+                                <button onclick="addDropEntry('${mode}', ${exIdx}, ${setIdx})" class="h-7 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-[11px] font-bold text-rose-300 flex items-center gap-1 active:scale-95 transition">
+                                    <i class="fa-solid fa-plus text-[9px]"></i> 新增遞減 (遞減${s.drops.length + 1})
+                                </button>
+                            </div>
+                        `;
+                    }
+
+                    return `
+                        <div class="space-y-0.5">
+                            <div class="grid grid-cols-[56px_1fr_72px_58px_42px] gap-1.5 items-center py-1.5 px-1 rounded-xl transition ${rowDoneClass}">
+                                <div class="flex items-center justify-center">
+                                    <select onchange="updateSetType('${mode}', ${exIdx}, ${setIdx}, this.value)" class="set-type-select h-9 w-full rounded-lg border border-transparent text-xs font-bold flex items-center justify-center focus:outline-none ${selectColor}">
+                                        <option value="normal" class="bg-slate-800 text-white" ${s.type === 'normal' ? 'selected' : ''}>${setIdx + 1}</option>
+                                        <option value="warmup" class="bg-slate-800 text-amber-400" ${s.type === 'warmup' ? 'selected' : ''}>熱身</option>
+                                        <option value="drop" class="bg-slate-800 text-rose-400" ${s.type === 'drop' ? 'selected' : ''}>遞減</option>
+                                    </select>
+                                </div>
+
+                                <div class="text-center text-xs text-slate-400 font-mono truncate flex flex-col items-center justify-center">
+                                    <span>${prevText}</span>
+                                    ${isPR ? `<span class="text-[9px] font-bold text-amber-400 flex items-center gap-0.5"><i class="fa-solid fa-trophy"></i> PR</span>` : ''}
+                                </div>
+
+                                <input type="number" inputmode="decimal" step="0.5" placeholder="0" value="${displayW}"
+                                    oninput="updateSetWeight('${mode}', ${exIdx}, ${setIdx}, this.value)"
+                                    class="h-10 w-full rounded-lg bg-slate-800 border border-slate-700 text-center text-sm font-bold text-white focus:outline-none focus:border-sky-500">
+
+                                <input type="number" inputmode="numeric" placeholder="0" value="${s.reps ?? ''}"
+                                    oninput="updateSetReps('${mode}', ${exIdx}, ${setIdx}, this.value)"
+                                    class="h-10 w-full rounded-lg bg-slate-800 border border-slate-700 text-center text-sm font-bold text-white focus:outline-none focus:border-sky-500">
+
+                                ${rightActionHtml}
+                            </div>
+                            ${dropsHtml}
+                        </div>
+                    `;
+                }).join('');
+
+                const altCount = (ex.alternatives || []).length;
+
+                const editorOrderButtonsHtml = !isWorkout ? `
+                    <button onclick="moveEditorExercise(${exIdx}, -1)" ${exIdx === 0 ? 'disabled' : ''} title="上移"
+                        class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center transition active:scale-95">
+                        <i class="fa-solid fa-arrow-up text-xs"></i>
+                    </button>
+                    <button onclick="moveEditorExercise(${exIdx}, 1)" ${exIdx === exList.length - 1 ? 'disabled' : ''} title="下移"
+                        class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 disabled:opacity-30 disabled:pointer-events-none flex items-center justify-center transition active:scale-95">
+                        <i class="fa-solid fa-arrow-down text-xs"></i>
+                    </button>
+                ` : '';
+
+                return `
+                    <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-3 shadow-md">
+                        <!-- 卡片標頭 -->
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                                ${renderExerciseMediaHTML(exInfo, 'w-12 h-12', true)}
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-1.5">
+                                        ${!isWorkout ? `<span class="text-xs font-extrabold font-mono text-slate-400 shrink-0">#${exIdx + 1}</span>` : ''}
+                                        <h3 class="text-base font-bold text-sky-400 truncate">${exInfo.name}</h3>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                        <span class="px-2 py-0.5 rounded-md bg-slate-800 text-[10px] font-semibold text-slate-300">${exInfo.muscle}</span>
+                                        <span class="px-1.5 py-0.5 rounded-md bg-slate-800/80 text-[10px] text-slate-400 flex items-center gap-1">
+                                            <i class="fa-regular fa-clock text-[9px] text-sky-400"></i> ${restSec}s
+                                        </span>
+                                        ${altCount > 0 ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 text-[10px] font-semibold">備選 ${altCount}</span>` : ''}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 右上角控制群組 -->
+                            <div class="flex items-center gap-1 shrink-0">
+                                ${editorOrderButtonsHtml}
+                                <button onclick="toggleExerciseUnit('${mode}', ${exIdx})" title="切換此動作重量單位"
+                                    class="h-8 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-extrabold tracking-wide transition active:scale-95 ${unit === 'kg' ? 'text-sky-400' : 'text-amber-400'}">
+                                    ${unit.toUpperCase()}
+                                </button>
+                                ${isWorkout ? `
+                                <button onclick="openSingleExerciseHistoryModal('${ex.exerciseId}')" title="動作成長歷史"
+                                    class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-sky-400 flex items-center justify-center transition active:scale-95">
+                                    <i class="fa-solid fa-chart-line text-xs"></i>
+                                </button>` : ''}
+                                <button onclick="openExerciseGearModal('${mode}', ${exIdx})" title="動作設定 (備選動作/休息時間)"
+                                    class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition active:scale-95">
+                                    <i class="fa-solid fa-gear text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 動作備註欄位 -->
+                        <div class="relative">
+                            <i class="fa-solid fa-note-sticky absolute left-3 top-1/2 -translate-y-1/2 text-amber-400/80 text-xs pointer-events-none"></i>
+                            <input type="text"
+                                value="${escapeAttr(currentNote)}"
+                                oninput="updateExerciseNote('${mode}', ${exIdx}, this.value)"
+                                placeholder="動作備註（例如：椅高 4 格、離心 3 秒、手腕中立...）"
+                                class="w-full h-9 pl-8 pr-3 rounded-xl bg-slate-900/75 border border-slate-700/80 focus:border-amber-500/70 text-xs text-amber-100 placeholder-slate-500 focus:outline-none transition">
+                        </div>
+
+                        <!-- 欄位標題 -->
+                        <div class="grid grid-cols-[56px_1fr_72px_58px_42px] gap-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center">
+                            <div>組別</div>
+                            <div>上次紀錄</div>
+                            <div>重量 (${unit})</div>
+                            <div>次數</div>
+                            <div>${isWorkout ? '完成' : '刪除'}</div>
+                        </div>
+
+                        <!-- 組數列 -->
+                        <div class="space-y-1">${setsHtml}</div>
+
+                        <!-- 新增/刪除組數操作列 -->
+                        <div class="flex gap-2 pt-1">
+                            <button onclick="addSetToExercise('${mode}', ${exIdx})" class="flex-1 h-9 rounded-xl bg-slate-800 hover:bg-slate-750 border border-slate-700/80 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
+                                <i class="fa-solid fa-plus text-sky-400"></i> 新增一組
+                            </button>
+                            ${ex.sets.length > 1 ? `
+                            <button onclick="removeLastSet('${mode}', ${exIdx})" title="刪除最後一組" class="h-9 px-3 rounded-xl bg-slate-800 hover:bg-rose-500/10 border border-slate-700/80 text-xs text-slate-400 hover:text-rose-400 transition">
+                                <i class="fa-solid fa-minus"></i>
+                            </button>` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ---- 動作卡片資料操作 ----
+        function getTargetExerciseList(mode) {
+            return mode === 'workout' ? state.activeWorkout.exercises : state.editingTemplate.exercises;
+        }
+
+        function persistTargetContext(mode) {
+            if (mode === 'workout') saveDraft();
+        }
+
+        function updateExerciseNote(mode, exIdx, val) {
+            const list = getTargetExerciseList(mode);
+            const ex = list[exIdx];
+            ex.note = val;
+
+            const pref = getExercisePref(ex.exerciseId);
+            pref.note = val;
+            saveExercisePrefs();
+
+            persistTargetContext(mode);
+        }
+
+        function toggleExerciseUnit(mode, exIdx) {
+            const list = getTargetExerciseList(mode);
+            const ex = list[exIdx];
+            ex.unit = ex.unit === 'kg' ? 'lbs' : 'kg';
+
+            const pref = getExercisePref(ex.exerciseId);
+            pref.unit = ex.unit;
+            saveExercisePrefs();
+
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+            showToast(`${ex.name} 已切換為 ${ex.unit.toUpperCase()}`);
+        }
+
+        function updateSetType(mode, exIdx, setIdx, type) {
+            const list = getTargetExerciseList(mode);
+            const set = list[exIdx].sets[setIdx];
+            set.type = type;
+            if (type === 'drop') {
+                if (!Array.isArray(set.drops) || set.drops.length === 0) {
+                    set.drops = [{ weightKg: '', reps: '' }];
+                }
+            }
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+        }
+
+        function updateSetWeight(mode, exIdx, setIdx, val) {
+            const list = getTargetExerciseList(mode);
+            const ex = list[exIdx];
+            const unit = ex.unit || 'kg';
+            ex.sets[setIdx].weightKg = val === '' ? '' : toKgWeight(val, unit);
+            persistTargetContext(mode);
+        }
+
+        function updateSetReps(mode, exIdx, setIdx, val) {
+            const list = getTargetExerciseList(mode);
+            list[exIdx].sets[setIdx].reps = val;
+            persistTargetContext(mode);
+        }
+
+        // ★ 遞減組子項目操作：新增、刪除、更新重量、更新次數
+        function addDropEntry(mode, exIdx, setIdx) {
+            const list = getTargetExerciseList(mode);
+            const set = list[exIdx].sets[setIdx];
+            if (!Array.isArray(set.drops)) set.drops = [];
+            set.drops.push({ weightKg: '', reps: '' });
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+        }
+
+        function removeDropEntry(mode, exIdx, setIdx, dropIdx) {
+            const list = getTargetExerciseList(mode);
+            const set = list[exIdx].sets[setIdx];
+            if (!Array.isArray(set.drops)) return;
+            set.drops.splice(dropIdx, 1);
+            if (set.drops.length === 0) {
+                set.drops.push({ weightKg: '', reps: '' });
+            }
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+        }
+
+        function updateDropWeight(mode, exIdx, setIdx, dropIdx, val) {
+            const list = getTargetExerciseList(mode);
+            const ex = list[exIdx];
+            const unit = ex.unit || 'kg';
+            const set = ex.sets[setIdx];
+            if (!Array.isArray(set.drops)) set.drops = [];
+            if (!set.drops[dropIdx]) set.drops[dropIdx] = { weightKg: '', reps: '' };
+            set.drops[dropIdx].weightKg = val === '' ? '' : toKgWeight(val, unit);
+            persistTargetContext(mode);
+        }
+
+        function updateDropReps(mode, exIdx, setIdx, dropIdx, val) {
+            const list = getTargetExerciseList(mode);
+            const set = list[exIdx].sets[setIdx];
+            if (!Array.isArray(set.drops)) set.drops = [];
+            if (!set.drops[dropIdx]) set.drops[dropIdx] = { weightKg: '', reps: '' };
+            set.drops[dropIdx].reps = val;
+            persistTargetContext(mode);
+        }
+
+        function toggleSetDone(exIdx, setIdx) {
+            const ex = state.activeWorkout.exercises[exIdx];
+            const set = ex.sets[setIdx];
+            set.done = !set.done;
+            saveDraft();
+            renderExerciseCardsList('workout');
+            if (set.done) {
+                startRestTimer(ex.restSeconds || 90, ex.name);
+            }
+        }
+
+        function addSetToExercise(mode, exIdx) {
+            const list = getTargetExerciseList(mode);
+            const ex = list[exIdx];
+            const lastSet = ex.sets[ex.sets.length - 1];
+            ex.sets.push({
+                type: 'normal',
+                weightKg: lastSet ? lastSet.weightKg : '',
+                reps: lastSet ? lastSet.reps : '',
+                drops: [],
+                done: false
+            });
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+        }
+
+        function removeLastSet(mode, exIdx) {
+            const list = getTargetExerciseList(mode);
+            const ex = list[exIdx];
+            if (ex.sets.length > 1) {
+                ex.sets.pop();
+                persistTargetContext(mode);
+                renderExerciseCardsList(mode);
+            }
+        }
+
+        function removeSpecificSet(mode, exIdx, setIdx) {
+            const list = getTargetExerciseList(mode);
+            const ex = list[exIdx];
+            if (ex.sets.length > 1) {
+                ex.sets.splice(setIdx, 1);
+                persistTargetContext(mode);
+                renderExerciseCardsList(mode);
+            } else {
+                showToast('每個動作至少需保留 1 組', 'error');
+            }
+        }
+
+        function moveEditorExercise(exIdx, direction) {
+            const list = state.editingTemplate.exercises;
+            const targetIdx = exIdx + direction;
+            if (targetIdx < 0 || targetIdx >= list.length) return;
+            const temp = list[exIdx];
+            list[exIdx] = list[targetIdx];
+            list[targetIdx] = temp;
+            renderExerciseCardsList('editor');
+        }
+
+        // ---- 齒輪選單功能 ----
+        function openExerciseGearModal(mode, exIdx) {
+            state.gearContext = { mode, exIdx };
+            const list = getTargetExerciseList(mode);
+            const ex = list[exIdx];
+            const exInfo = state.exercises.find(e => e.id === ex.exerciseId) || { name: ex.name, muscle: ex.muscle };
+
+            document.getElementById('gear-modal-ex-name').textContent = exInfo.name;
+            document.getElementById('gear-rest-display').textContent = ex.restSeconds || 90;
+
+            renderGearAlternativesUI(ex, exInfo.muscle);
+            document.getElementById('modal-exercise-gear').classList.remove('hidden');
+        }
+
+        function adjustGearRestSeconds(delta) {
+            if (!state.gearContext) return;
+            const { mode, exIdx } = state.gearContext;
+            const ex = getTargetExerciseList(mode)[exIdx];
+            const nextSec = Math.max(5, Math.min(600, (ex.restSeconds || 90) + delta));
+            setGearRestSeconds(nextSec);
+        }
+
+        function setGearRestSeconds(seconds) {
+            if (!state.gearContext) return;
+            const { mode, exIdx } = state.gearContext;
+            const ex = getTargetExerciseList(mode)[exIdx];
+            ex.restSeconds = seconds;
+
+            const pref = getExercisePref(ex.exerciseId);
+            pref.restSeconds = seconds;
+            saveExercisePrefs();
+
+            document.getElementById('gear-rest-display').textContent = seconds;
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+        }
+
+        function renderGearAlternativesUI(ex, currentMuscle) {
+            const altContainer = document.getElementById('gear-alternatives-list');
+            const altIds = ex.alternatives || [];
+
+            if (altIds.length === 0) {
+                altContainer.innerHTML = `<div class="text-xs text-slate-500 py-2 text-center rounded-xl bg-slate-900/60">尚未設定備選動作，可從下方新增</div>`;
+            } else {
+                altContainer.innerHTML = altIds.map(altId => {
+                    const altEx = state.exercises.find(e => e.id === altId);
+                    if (!altEx) return '';
+                    return `
+                        <div class="p-2.5 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                ${renderExerciseMediaHTML(altEx, 'w-9 h-9', false)}
+                                <div class="min-w-0">
+                                    <div class="text-xs font-bold text-white truncate">${altEx.name}</div>
+                                    <div class="text-[10px] text-slate-400">${altEx.muscle}</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button onclick="swapWithAlternativeExercise('${altId}')" class="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] active:scale-95 transition">
+                                    一鍵替換
+                                </button>
+                                <button onclick="removeAlternativeFromGear('${altId}')" class="w-7 h-7 rounded-lg bg-slate-800 text-slate-400 hover:text-rose-400 flex items-center justify-center">
+                                    <i class="fa-solid fa-xmark text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            const select = document.getElementById('gear-add-alt-select');
+            const sameMuscle = state.exercises.filter(e => e.id !== ex.exerciseId && !altIds.includes(e.id) && e.muscle === currentMuscle);
+            const otherMuscle = state.exercises.filter(e => e.id !== ex.exerciseId && !altIds.includes(e.id) && e.muscle !== currentMuscle);
+
+            let optionsHtml = '';
+            if (sameMuscle.length > 0) {
+                optionsHtml += `<optgroup label="同肌群推薦 (${currentMuscle})">` +
+                    sameMuscle.map(e => `<option value="${e.id}">${e.name}</option>`).join('') +
+                    `</optgroup>`;
+            }
+            if (otherMuscle.length > 0) {
+                optionsHtml += `<optgroup label="其他肌群">` +
+                    otherMuscle.map(e => `<option value="${e.id}">${e.name} (${e.muscle})</option>`).join('') +
+                    `</optgroup>`;
+            }
+            select.innerHTML = optionsHtml || `<option value="">無其他可選動作</option>`;
+        }
+
+        function addAlternativeToGearExercise() {
+            if (!state.gearContext) return;
+            const select = document.getElementById('gear-add-alt-select');
+            const altId = select.value;
+            if (!altId) return;
+
+            const { mode, exIdx } = state.gearContext;
+            const ex = getTargetExerciseList(mode)[exIdx];
+            if (!ex.alternatives) ex.alternatives = [];
+            if (!ex.alternatives.includes(altId)) {
+                ex.alternatives.push(altId);
+            }
+
+            const pref = getExercisePref(ex.exerciseId);
+            pref.alternatives = [...ex.alternatives];
+            saveExercisePrefs();
+
+            const exInfo = state.exercises.find(e => e.id === ex.exerciseId);
+            renderGearAlternativesUI(ex, exInfo?.muscle || ex.muscle);
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+            showToast('已新增備選動作');
+        }
+
+        function removeAlternativeFromGear(altId) {
+            if (!state.gearContext) return;
+            const { mode, exIdx } = state.gearContext;
+            const ex = getTargetExerciseList(mode)[exIdx];
+            ex.alternatives = (ex.alternatives || []).filter(id => id !== altId);
+
+            const pref = getExercisePref(ex.exerciseId);
+            pref.alternatives = [...ex.alternatives];
+            saveExercisePrefs();
+
+            const exInfo = state.exercises.find(e => e.id === ex.exerciseId);
+            renderGearAlternativesUI(ex, exInfo?.muscle || ex.muscle);
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+        }
+
+        function swapWithAlternativeExercise(newExId) {
+            if (!state.gearContext) return;
+            const { mode, exIdx } = state.gearContext;
+            const list = getTargetExerciseList(mode);
+            const currentEx = list[exIdx];
+            const newExInfo = state.exercises.find(e => e.id === newExId);
+            if (!newExInfo) return;
+
+            const newPref = getExercisePref(newExId);
+            const updatedAlts = Array.from(new Set([currentEx.exerciseId, ...(currentEx.alternatives || []).filter(id => id !== newExId)]));
+
+            list[exIdx] = {
+                ...currentEx,
+                exerciseId: newExInfo.id,
+                name: newExInfo.name,
+                muscle: newExInfo.muscle,
+                unit: newPref.unit || currentEx.unit || 'kg',
+                restSeconds: newPref.restSeconds || currentEx.restSeconds || 90,
+                note: newPref.note || '',
+                alternatives: updatedAlts
+            };
+
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+            closeModal('modal-exercise-gear');
+            showToast(`已替換為：${newExInfo.name}`);
+        }
+
+        function openExerciseHistoryFromGear() {
+            if (!state.gearContext) return;
+            const { mode, exIdx } = state.gearContext;
+            const ex = getTargetExerciseList(mode)[exIdx];
+            closeModal('modal-exercise-gear');
+            openSingleExerciseHistoryModal(ex.exerciseId);
+        }
+
+        function removeExerciseFromGear() {
+            if (!state.gearContext) return;
+            const { mode, exIdx } = state.gearContext;
+            const list = getTargetExerciseList(mode);
+            const removed = list.splice(exIdx, 1)[0];
+            persistTargetContext(mode);
+            renderExerciseCardsList(mode);
+            closeModal('modal-exercise-gear');
+            showToast(`已移除 ${removed?.name || '動作'}`);
+        }
+
+        // ---- 課表編輯與管理分頁 (Routines) ----
+        function renderRoutinesList() {
+            const container = document.getElementById('routines-cards-container');
+            if (state.templates.length === 0) {
+                container.innerHTML = `<div class="p-8 text-center rounded-2xl border border-dashed border-slate-700 text-slate-400 text-sm">尚未建立任何課表，點擊右上角「+ 新建」開始規劃</div>`;
+                return;
+            }
+
+            container.innerHTML = state.templates.map(tpl => {
+                const exRows = tpl.exercises.map(item => {
+                    const info = state.exercises.find(e => e.id === item.exerciseId);
+                    if (!info) return '';
+                    const setCount = item.sets ? item.sets.length : 0;
+                    const unit = item.unit || 'kg';
+                    const sampleSet = item.sets?.find(s => s.type !== 'warmup') || item.sets?.[0];
+                    const targetText = (sampleSet && sampleSet.weightKg !== '' && sampleSet.weightKg !== undefined)
+                        ? `${toDisplayWeight(sampleSet.weightKg, unit)}${unit} × ${sampleSet.reps || '-'}`
+                        : `${setCount} 組`;
+
+                    return `
+                        <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/70 last:border-0">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0"></span>
+                                <span class="text-slate-200 truncate">${info.name}</span>
+                                <span class="text-[10px] text-slate-500 shrink-0">${setCount}組 · ${item.restSeconds || 90}s</span>
+                            </div>
+                            <span class="font-mono text-slate-400 text-[11px] shrink-0">${targetText}</span>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <h3 class="text-base font-bold text-white truncate">${tpl.title}</h3>
+                                ${tpl.desc ? `<p class="text-xs text-slate-400 mt-0.5 line-clamp-1">${tpl.desc}</p>` : ''}
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button onclick="openTemplateEditor('${tpl.id}')" class="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-sky-400 flex items-center gap-1">
+                                    <i class="fa-solid fa-pen text-[10px]"></i> 編輯
+                                </button>
+                                <button onclick="promptDeleteTemplate('${tpl.id}')" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-rose-500/20 border border-slate-700 text-slate-400 hover:text-rose-400 flex items-center justify-center">
+                                    <i class="fa-solid fa-trash-can text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="pt-1">${exRows || '<div class="text-xs text-slate-500">尚無動作</div>'}</div>
+
+                        <button onclick="startTemplateWorkout('${tpl.id}')" class="w-full h-10 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-400 font-bold text-xs flex items-center justify-center gap-1.5 transition">
+                            <i class="fa-solid fa-play text-[10px]"></i> 載入此課表開始訓練
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openTemplateEditor(tplId) {
+            if (tplId) {
+                const found = state.templates.find(t => t.id === tplId);
+                if (!found) return;
+                state.editingTemplate = JSON.parse(JSON.stringify(found));
+                state.editingTemplate.exercises = state.editingTemplate.exercises.map(item => {
+                    const info = state.exercises.find(e => e.id === item.exerciseId) || { name: '未知動作', muscle: '胸' };
+                    const pref = getExercisePref(item.exerciseId);
+                    return {
+                        ...item,
+                        name: info.name,
+                        muscle: info.muscle,
+                        unit: item.unit || 'kg',
+                        restSeconds: item.restSeconds || 90,
+                        note: pref.note || item.note || '',
+                        alternatives: item.alternatives || []
+                    };
+                });
+            } else {
+                state.editingTemplate = {
+                    id: 'tpl_' + Date.now(),
+                    title: '新肌肥大課表',
+                    desc: '',
+                    exercises: []
+                };
+            }
+
+            document.getElementById('routines-list-mode').classList.add('hidden');
+            document.getElementById('routines-editor-mode').classList.remove('hidden');
+            document.getElementById('header-new-template-btn').classList.add('hidden');
+
+            document.getElementById('editor-template-title').value = state.editingTemplate.title;
+            document.getElementById('editor-template-desc').value = state.editingTemplate.desc || '';
+
+            renderExerciseCardsList('editor');
+        }
+
+        function closeTemplateEditor() {
+            state.editingTemplate = null;
+            document.getElementById('routines-editor-mode').classList.add('hidden');
+            document.getElementById('routines-list-mode').classList.remove('hidden');
+            document.getElementById('header-new-template-btn').classList.remove('hidden');
+            renderRoutinesList();
+        }
+
+        function saveTemplateFromEditor() {
+            if (!state.editingTemplate) return;
+            const title = document.getElementById('editor-template-title').value.trim();
+            const desc = document.getElementById('editor-template-desc').value.trim();
+            if (!title) {
+                showToast('請輸入課表名稱', 'error');
+                return;
+            }
+
+            state.editingTemplate.title = title;
+            state.editingTemplate.desc = desc;
+
+            const existingIdx = state.templates.findIndex(t => t.id === state.editingTemplate.id);
+            if (existingIdx >= 0) {
+                state.templates[existingIdx] = state.editingTemplate;
+            } else {
+                state.templates.push(state.editingTemplate);
+            }
+
+            localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(state.templates));
+            showToast(`課表「${title}」已儲存！`);
+            closeTemplateEditor();
+            renderQuickTemplatesOnWorkout();
+        }
+
+        function promptDeleteTemplate(tplId) {
+            showDialog('刪除此課表？', '刪除後無法復原，但不影響已完成的歷史訓練紀錄。', [
+                { text: '取消', class: 'bg-slate-700 text-white', onClick: closeDialog },
+                { text: '確定刪除', class: 'bg-rose-500 text-white font-bold', onClick: () => {
+                    closeDialog();
+                    state.templates = state.templates.filter(t => t.id !== tplId);
+                    localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(state.templates));
+                    renderRoutinesList();
+                    renderQuickTemplatesOnWorkout();
+                    showToast('已刪除課表');
+                }}
+            ]);
+        }
+
+        // ---- 組間休息計時器 ----
+        function startRestTimer(seconds, exerciseName = '') {
+            clearInterval(state.restTimerInterval);
+            state.restTimeLeft = seconds;
+            document.getElementById('rest-timer-label').textContent = exerciseName ? `休息倒數 · ${exerciseName}` : '組間休息倒數';
+            document.getElementById('rest-timer-bar').classList.remove('hidden');
+            updateRestTimerDisplay();
+
+            state.restTimerInterval = setInterval(() => {
+                state.restTimeLeft--;
+                if (state.restTimeLeft <= 0) {
+                    skipRestTimer();
+                    showToast('休息時間到，開始下一組！');
+                } else {
+                    updateRestTimerDisplay();
+                }
+            }, 1000);
+        }
+
+        function updateRestTimerDisplay() {
+            const m = String(Math.floor(state.restTimeLeft / 60)).padStart(2, '0');
+            const s = String(state.restTimeLeft % 60).padStart(2, '0');
+            document.getElementById('rest-timer-display').textContent = `${m}:${s}`;
+        }
+
+        function adjustRestTimer(delta) {
+            state.restTimeLeft = Math.max(5, state.restTimeLeft + delta);
+            updateRestTimerDisplay();
+        }
+
+        function skipRestTimer() {
+            clearInterval(state.restTimerInterval);
+            document.getElementById('rest-timer-bar').classList.add('hidden');
+        }
+
+        // ---- 完成與取消訓練 ----
+        function promptFinishWorkout() {
+            showDialog('完成本次訓練？', '將會把本次有填寫重量與次數的組數（含遞減1/2/3）儲存至歷史紀錄，並更新各動作成長軌跡。', [
+                { text: '繼續訓練', class: 'bg-slate-700 text-white', onClick: closeDialog },
+                { text: '確定儲存', class: 'bg-emerald-500 text-slate-950 font-bold', onClick: finishWorkout }
+            ]);
+        }
+
+        function finishWorkout() {
+            closeDialog();
+            if (!state.activeWorkout) return;
+
+            const durationSec = Math.floor((Date.now() - state.activeWorkout.startTime) / 1000);
+            const cleanedExercises = state.activeWorkout.exercises.map(ex => ({
+                exerciseId: ex.exerciseId,
+                name: ex.name,
+                muscle: ex.muscle,
+                unit: ex.unit || 'kg',
+                note: getExercisePref(ex.exerciseId).note || ex.note || '',
+                sets: ex.sets
+                    .filter(s => s.weightKg !== '' && s.reps !== '')
+                    .map(s => {
+                        const obj = {
+                            type: s.type,
+                            weight: Number(parseFloat(s.weightKg).toFixed(2)),
+                            reps: parseInt(s.reps)
+                        };
+                        if (s.type === 'drop' && Array.isArray(s.drops)) {
+                            const cleanedDrops = s.drops
+                                .filter(d => d.weightKg !== '' && d.reps !== '')
+                                .map(d => ({
+                                    weight: Number(parseFloat(d.weightKg).toFixed(2)),
+                                    reps: parseInt(d.reps)
+                                }));
+                            if (cleanedDrops.length > 0) obj.drops = cleanedDrops;
+                        }
+                        return obj;
+                    })
+            })).filter(ex => ex.sets.length > 0);
+
+            if (cleanedExercises.length === 0) {
+                showToast('請至少輸入一組有效重量與次數', 'error');
+                return;
+            }
+
+            const newRecord = {
+                id: 'wk_' + Date.now(),
+                title: state.activeWorkout.title || '肌肥大訓練',
+                date: new Date().toISOString(),
+                durationSec,
+                exercises: cleanedExercises
+            };
+
+            state.history.unshift(newRecord);
+            localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history));
+
+            clearActiveWorkoutState();
+            showToast('訓練已儲存！辛苦了 💪');
+            switchTab('history');
+        }
+
+        function promptCancelWorkout() {
+            showDialog('取消本次訓練？', '目前的紀錄將會被清除且不會儲存至歷史紀錄。', [
+                { text: '返回', class: 'bg-slate-700 text-white', onClick: closeDialog },
+                { text: '確定取消', class: 'bg-rose-500 text-white font-bold', onClick: () => { closeDialog(); clearActiveWorkoutState(); } }
+            ]);
+        }
+
+        function clearActiveWorkoutState() {
+            state.activeWorkout = null;
+            localStorage.removeItem(STORAGE_KEYS.DRAFT);
+            clearInterval(state.workoutTimerInterval);
+            skipRestTimer();
+            document.getElementById('workout-active-state').classList.add('hidden');
+            document.getElementById('workout-empty-state').classList.remove('hidden');
+            document.getElementById('workout-timer-badge').classList.add('hidden');
+            document.getElementById('finish-workout-top-btn').classList.add('hidden');
+        }
+
+        // ---- 動作庫管理 ----
+        function renderMuscleFilterChips() {
+            const container = document.getElementById('muscle-filter-chips');
+            container.innerHTML = MUSCLE_GROUPS.map(m => {
+                const active = state.selectedMuscleFilter === m;
+                return `<button onclick="setMuscleFilter('${m}')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 transition ${active ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300 border border-slate-700'}">${m}</button>`;
+            }).join('');
+        }
+
+        function setMuscleFilter(muscle) {
+            state.selectedMuscleFilter = muscle;
+            renderMuscleFilterChips();
+            renderExerciseLibrary();
+        }
+
+        function renderExerciseLibrary() {
+            const query = (document.getElementById('exercise-search-input').value || '').trim().toLowerCase();
+            const filtered = state.exercises.filter(ex => {
+                const matchMuscle = state.selectedMuscleFilter === '全部' || ex.muscle === state.selectedMuscleFilter;
+                const matchQuery = ex.name.toLowerCase().includes(query) || ex.muscle.includes(query);
+                return matchMuscle && matchQuery;
+            });
+
+            const list = document.getElementById('exercise-library-list');
+            if (filtered.length === 0) {
+                list.innerHTML = `<div class="p-8 text-center text-slate-500 text-sm">找不到符合條件的動作</div>`;
+                return;
+            }
+
+            list.innerHTML = filtered.map(ex => {
+                const pref = getExercisePref(ex.id);
+                const unit = pref.unit || ex.defaultUnit || 'kg';
+                const pr = getExercisePR(ex.id);
+                const prText = pr.maxWeight > 0 ? `PR ${toDisplayWeight(pr.maxWeight, unit)} ${unit}` : '尚無紀錄';
+
+                return `
+                    <div class="p-3 rounded-2xl bg-slate-850 border border-slate-800 flex items-center justify-between gap-2.5">
+                        <div class="flex items-center gap-3 min-w-0 flex-1">
+                            ${renderExerciseMediaHTML(ex, 'w-14 h-14', true)}
+                            <div class="min-w-0 flex-1">
+                                <div class="text-sm font-bold text-white truncate">${ex.name}</div>
+                                <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                    <span class="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-semibold text-sky-400">${ex.muscle}</span>
+                                    <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-slate-300">${unit.toUpperCase()}</span>
+                                    <span class="text-[11px] text-slate-400">${prText}</span>
+                                </div>
+                                ${pref.note ? `<div class="text-[11px] text-amber-300/90 mt-1 truncate"><i class="fa-solid fa-note-sticky text-[10px] mr-1"></i>${escapeAttr(pref.note)}</div>` : ''}
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <button onclick="openEditExerciseModal('${ex.id}')" title="編輯動作與圖片" class="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center">
+                                <i class="fa-solid fa-pen text-xs"></i>
+                            </button>
+                            <button onclick="openSingleExerciseHistoryModal('${ex.id}')" title="動作成長歷史" class="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 hover:text-sky-400 flex items-center justify-center">
+                                <i class="fa-solid fa-chart-line text-xs"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ---- 動作選擇器 Modal ----
+        function openExercisePicker(target = 'workout') {
+            state.pickerTarget = target;
+            state.pickerMuscleFilter = '全部';
+            document.getElementById('picker-modal-title').textContent = target === 'workout' ? '加入訓練動作' : '加入動作至課表';
+            document.getElementById('picker-search').value = '';
+            renderPickerMuscleChips();
+            renderPickerList();
+            document.getElementById('modal-exercise-picker').classList.remove('hidden');
+        }
+
+        function renderPickerMuscleChips() {
+            const container = document.getElementById('picker-muscle-chips');
+            container.innerHTML = MUSCLE_GROUPS.map(m => {
+                const active = state.pickerMuscleFilter === m;
+                return `<button onclick="setPickerMuscleFilter('${m}')" class="px-3 py-1 rounded-full text-[11px] font-semibold shrink-0 transition ${active ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">${m}</button>`;
+            }).join('');
+        }
+
+        function setPickerMuscleFilter(m) {
+            state.pickerMuscleFilter = m;
+            renderPickerMuscleChips();
+            renderPickerList();
+        }
+
+        function renderPickerList() {
+            const q = (document.getElementById('picker-search').value || '').trim().toLowerCase();
+            const filtered = state.exercises.filter(e => {
+                const matchM = state.pickerMuscleFilter === '全部' || e.muscle === state.pickerMuscleFilter;
+                const matchQ = e.name.toLowerCase().includes(q) || e.muscle.includes(q);
+                return matchM && matchQ;
+            });
+
+            document.getElementById('picker-list').innerHTML = filtered.map(ex => {
+                const pref = getExercisePref(ex.id);
+                return `
+                    <button onclick="selectExerciseFromPicker('${ex.id}')" class="w-full p-2.5 rounded-xl bg-slate-800 hover:bg-slate-750 border border-slate-700 text-left flex items-center justify-between gap-2.5 active:scale-[0.98] transition">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            ${renderExerciseMediaHTML(ex, 'w-11 h-11', false)}
+                            <div class="min-w-0">
+                                <div class="text-sm font-bold text-white truncate">${ex.name}</div>
+                                <div class="text-[11px] text-slate-400 truncate">${ex.muscle}${pref.note ? ` · ${escapeAttr(pref.note)}` : ''}</div>
+                            </div>
+                        </div>
+                        <i class="fa-solid fa-plus text-sky-400 px-2"></i>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectExerciseFromPicker(exId) {
+            const exInfo = state.exercises.find(e => e.id === exId);
+            if (!exInfo) return;
+            const newItem = createWorkoutExerciseObject(exInfo);
+
+            if (state.pickerTarget === 'workout') {
+                state.activeWorkout.exercises.push(newItem);
+                saveDraft();
+                renderExerciseCardsList('workout');
+            } else if (state.pickerTarget === 'editor' && state.editingTemplate) {
+                state.editingTemplate.exercises.push(newItem);
+                renderExerciseCardsList('editor');
+            }
+
+            closeModal('modal-exercise-picker');
+            showToast(`已加入 ${exInfo.name}`);
+        }
+
+        // ---- 新增與編輯動作 ----
+        let tempUploadedImageBase64 = '';
+
+        function openNewExerciseModal() {
+            tempUploadedImageBase64 = '';
+            document.getElementById('ex-modal-title').textContent = '新增自訂動作';
+            document.getElementById('edit-ex-id').value = '';
+            document.getElementById('new-ex-name').value = '';
+            document.getElementById('new-ex-muscle').value = '胸';
+            document.getElementById('new-ex-unit').value = 'kg';
+            document.getElementById('new-ex-note').value = '';
+            document.getElementById('new-ex-gif').value = '';
+            document.getElementById('ex-form-img-preview').innerHTML = `<i class="fa-solid fa-dumbbell text-slate-600 text-sm"></i>`;
+            document.getElementById('modal-new-exercise').classList.remove('hidden');
+        }
+
+        function openEditExerciseModal(exId) {
+            const ex = state.exercises.find(e => e.id === exId);
+            if (!ex) return;
+            const pref = getExercisePref(exId);
+            tempUploadedImageBase64 = ex.gifUrl && ex.gifUrl.startsWith('data:') ? ex.gifUrl : '';
+
+            document.getElementById('ex-modal-title').textContent = '編輯動作設定';
+            document.getElementById('edit-ex-id').value = ex.id;
+            document.getElementById('new-ex-name').value = ex.name;
+            document.getElementById('new-ex-muscle').value = ex.muscle;
+            document.getElementById('new-ex-unit').value = pref.unit || ex.defaultUnit || 'kg';
+            document.getElementById('new-ex-note').value = pref.note || '';
+            document.getElementById('new-ex-gif').value = ex.gifUrl && !ex.gifUrl.startsWith('data:') ? ex.gifUrl : '';
+
+            previewExerciseFormImage();
+            document.getElementById('modal-new-exercise').classList.remove('hidden');
+        }
+
+        function previewExerciseFormImage() {
+            const url = document.getElementById('new-ex-gif').value.trim();
+            const finalSrc = url || tempUploadedImageBase64;
+            const box = document.getElementById('ex-form-img-preview');
+            if (finalSrc) {
+                box.innerHTML = `<img src="${finalSrc}" class="w-full h-full object-cover bg-white">`;
+            } else {
+                box.innerHTML = `<i class="fa-solid fa-dumbbell text-slate-600 text-sm"></i>`;
+            }
+        }
+
+        function handleExerciseImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = e => {
+                tempUploadedImageBase64 = e.target.result;
+                document.getElementById('new-ex-gif').value = '';
+                previewExerciseFormImage();
+                showToast('已載入本地圖片');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function saveCustomOrEditedExercise() {
+            const editId = document.getElementById('edit-ex-id').value;
+            const name = document.getElementById('new-ex-name').value.trim();
+            const muscle = document.getElementById('new-ex-muscle').value;
+            const unit = document.getElementById('new-ex-unit').value;
+            const note = document.getElementById('new-ex-note').value.trim();
+            const urlInput = document.getElementById('new-ex-gif').value.trim();
+            const finalGifUrl = urlInput || tempUploadedImageBase64 || '';
+
+            if (!name) {
+                showToast('請輸入動作名稱', 'error');
+                return;
+            }
+
+            if (editId) {
+                const idx = state.exercises.findIndex(e => e.id === editId);
+                if (idx >= 0) {
+                    state.exercises[idx] = { ...state.exercises[idx], name, muscle, defaultUnit: unit, gifUrl: finalGifUrl };
+                    const pref = getExercisePref(editId);
+                    pref.unit = unit;
+                    pref.note = note;
+                    saveExercisePrefs();
+                }
+                showToast(`已更新動作：${name}`);
+            } else {
+                const newId = 'custom_' + Date.now();
+                state.exercises.unshift({ id: newId, name, muscle, defaultUnit: unit, gifUrl: finalGifUrl });
+                state.exPrefs[newId] = { unit, restSeconds: 90, alternatives: [], note };
+                saveExercisePrefs();
+                showToast(`已新增自訂動作：${name}`);
+            }
+
+            localStorage.setItem(STORAGE_KEYS.EXERCISES, JSON.stringify(state.exercises));
+            closeModal('modal-new-exercise');
+            renderExerciseLibrary();
+            populateProgressSelect();
+            if (state.activeWorkout) renderExerciseCardsList('workout');
+            if (state.editingTemplate) renderExerciseCardsList('editor');
+        }
+
+        // ---- 單一動作成長歷史 Modal (完整顯示遞減1/2/3明細) ----
+        function openSingleExerciseHistoryModal(exId) {
+            const exInfo = state.exercises.find(e => e.id === exId) || { id: exId, name: '動作紀錄', muscle: '胸', gifUrl: '' };
+            const pref = getExercisePref(exId);
+            const unit = pref.unit || 'kg';
+            const pr = getExercisePR(exId);
+
+            document.getElementById('ex-hist-title').textContent = exInfo.name;
+            document.getElementById('ex-hist-subtitle').textContent = `${exInfo.muscle} · 預設單位 ${unit.toUpperCase()}`;
+            document.getElementById('ex-hist-thumb').innerHTML = renderExerciseMediaHTML(exInfo, 'w-full h-full', false);
+
+            document.getElementById('ex-hist-pr-weight').textContent = pr.maxWeight > 0 ? `${toDisplayWeight(pr.maxWeight, unit)} ${unit}` : '-';
+            document.getElementById('ex-hist-pr-1rm').textContent = pr.max1RM > 0 ? `${toDisplayWeight(pr.max1RM, unit)} ${unit}` : '-';
+
+            const matchedRecords = [];
+            [...state.history].sort((a, b) => new Date(b.date) - new Date(a.date)).forEach(rec => {
+                const found = rec.exercises.find(e => e.exerciseId === exId);
+                if (found && found.sets.length > 0) {
+                    matchedRecords.push({
+                        date: rec.date,
+                        title: rec.title,
+                        sets: found.sets
+                    });
+                }
+            });
+
+            document.getElementById('ex-hist-sessions').textContent = `${matchedRecords.length} 次`;
+
+            const listContainer = document.getElementById('ex-hist-records-list');
+            if (matchedRecords.length === 0) {
+                listContainer.innerHTML = `<div class="p-6 text-center rounded-2xl border border-dashed border-slate-700 text-xs text-slate-400">尚無此動作的歷史訓練紀錄</div>`;
+            } else {
+                listContainer.innerHTML = matchedRecords.map(item => {
+                    const d = new Date(item.date);
+                    const dateStr = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+                    const setsHtml = item.sets.map((s, idx) => {
+                        const typeBadge = s.type === 'warmup'
+                            ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 text-[10px] font-bold">熱身</span>`
+                            : s.type === 'drop'
+                                ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 text-[10px] font-bold">遞減</span>`
+                                : `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px] font-bold">第${idx + 1}組</span>`;
+                        
+                        const dropsDetailHtml = (s.type === 'drop' && Array.isArray(s.drops) && s.drops.length > 0)
+                            ? s.drops.map((dr, di) => `
+                                <div class="flex items-center justify-between text-[11px] pl-4 py-0.5 text-rose-300/90">
+                                    <span>↳ 遞減${di + 1}</span>
+                                    <span class="font-mono font-bold">${toDisplayWeight(dr.weight, unit)} ${unit} × ${dr.reps} 下</span>
+                                </div>
+                            `).join('')
+                            : '';
+
+                        return `
+                            <div class="py-1">
+                                <div class="flex items-center justify-between text-xs">
+                                    <div class="flex items-center gap-2">${typeBadge}</div>
+                                    <div class="font-mono font-bold text-white">${toDisplayWeight(s.weight, unit)} ${unit} <span class="text-slate-500">×</span> ${s.reps} 下</div>
+                                </div>
+                                ${dropsDetailHtml}
+                            </div>
+                        `;
+                    }).join('');
+
+                    return `
+                        <div class="p-3.5 rounded-2xl bg-slate-850 border border-slate-800 space-y-2">
+                            <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                                <span class="text-xs font-bold text-sky-400">${dateStr}</span>
+                                <span class="text-[11px] text-slate-400 truncate max-w-[180px]">${item.title}</span>
+                            </div>
+                            <div>${setsHtml}</div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            const chronoRecords = [...matchedRecords].reverse();
+            const labels = chronoRecords.map(r => {
+                const d = new Date(r.date);
+                return `${d.getMonth() + 1}/${d.getDate()}`;
+            });
+            const values = chronoRecords.map(r => {
+                const workSets = r.sets.filter(s => s.type !== 'warmup');
+                const target = workSets.length > 0 ? workSets : r.sets;
+                const maxKg = Math.max(...target.map(s => parseFloat(s.weight) || 0));
+                return toDisplayWeight(maxKg, unit);
+            });
+
+            const ctx = document.getElementById('singleExerciseHistoryChart').getContext('2d');
+            if (state.singleExChartInstance) state.singleExChartInstance.destroy();
+            state.singleExChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels.length ? labels : ['尚無數據'],
+                    datasets: [{
+                        label: unit,
+                        data: values.length ? values : [0],
+                        borderColor: '#34d399',
+                        backgroundColor: 'rgba(52, 211, 153, 0.12)',
+                        borderWidth: 2.5,
+                        pointRadius: 4,
+                        pointBackgroundColor: '#0f172a',
+                        pointBorderColor: '#34d399',
+                        fill: true,
+                        tension: 0.3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#94a3b8', font: { size: 10 } } },
+                        y: { grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#94a3b8', font: { size: 10 } } }
+                    }
+                }
+            });
+
+            document.getElementById('modal-exercise-history').classList.remove('hidden');
+        }
+
+        // ---- 成長進度主圖表 (總訓練量自動計入遞減1/2/3) ----
+        function populateProgressSelect() {
+            const select = document.getElementById('progress-exercise-select');
+            const currentVal = select.value;
+            select.innerHTML = state.exercises.map(ex => `<option value="${ex.id}">${ex.name} (${ex.muscle})</option>`).join('');
+            if (currentVal && state.exercises.some(e => e.id === currentVal)) {
+                select.value = currentVal;
+            } else {
+                select.value = 'ex_leg_1';
+            }
+            const pref = getExercisePref(select.value);
+            state.progressChartUnit = pref.unit || 'kg';
+            updateProgressUnitBtnUI();
+            updateMetricButtonsUI();
+        }
+
+        function toggleProgressChartUnit() {
+            state.progressChartUnit = state.progressChartUnit === 'kg' ? 'lbs' : 'kg';
+            updateProgressUnitBtnUI();
+            renderProgressChart();
+        }
+
+        function updateProgressUnitBtnUI() {
+            document.getElementById('progress-unit-btn').textContent = `顯示單位：${state.progressChartUnit.toUpperCase()}`;
+        }
+
+        function setProgressMetric(metric) {
+            state.progressMetric = metric;
+            updateMetricButtonsUI();
+            renderProgressChart();
+        }
+
+        function updateMetricButtonsUI() {
+            ['maxWeight', 'e1rm', 'volume'].forEach(m => {
+                const btn = document.getElementById(`metric-${m}`);
+                btn.className = state.progressMetric === m
+                    ? 'h-9 rounded-lg text-xs font-bold bg-sky-500 text-slate-950 transition'
+                    : 'h-9 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition';
+            });
+        }
+
+        function renderProgressChart() {
+            const exId = document.getElementById('progress-exercise-select').value;
+            const unit = state.progressChartUnit;
+            const pr = getExercisePR(exId);
+
+            document.getElementById('stat-best-weight').textContent = pr.maxWeight > 0 ? `${toDisplayWeight(pr.maxWeight, unit)} ${unit}` : '-';
+            document.getElementById('stat-best-1rm').textContent = pr.max1RM > 0 ? `${toDisplayWeight(pr.max1RM, unit)} ${unit}` : '-';
+
+            const sortedHist = [...state.history].sort((a, b) => new Date(a.date) - new Date(b.date));
+            const labels = [];
+            const dataPoints = [];
+
+            sortedHist.forEach(record => {
+                const found = record.exercises.find(e => e.exerciseId === exId);
+                if (!found) return;
+                const validSets = found.sets.filter(s => s.type !== 'warmup');
+                if (validSets.length === 0) return;
+
+                let valueKg = 0;
+                if (state.progressMetric === 'maxWeight') {
+                    valueKg = Math.max(...validSets.map(s => parseFloat(s.weight) || 0));
+                } else if (state.progressMetric === 'e1rm') {
+                    valueKg = Math.max(...validSets.map(s => (parseFloat(s.weight) || 0) * (1 + (parseInt(s.reps) || 0) / 30)));
+                } else if (state.progressMetric === 'volume') {
+                    valueKg = validSets.reduce((acc, s) => {
+                        let setVol = (parseFloat(s.weight) || 0) * (parseInt(s.reps) || 0);
+                        if (s.type === 'drop' && Array.isArray(s.drops)) {
+                            s.drops.forEach(dr => {
+                                setVol += (parseFloat(dr.weight) || 0) * (parseInt(dr.reps) || 0);
+                            });
+                        }
+                        return acc + setVol;
+                    }, 0);
+                }
+
+                const d = new Date(record.date);
+                labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
+                dataPoints.push(toDisplayWeight(valueKg, unit));
+            });
+
+            const metricTitles = {
+                maxWeight: '最大重量成長軌跡',
+                e1rm: '推估 1RM 成長軌跡 (Epley)',
+                volume: '總訓練容量軌跡 (含遞減組、排除熱身組)'
+            };
+            document.getElementById('chart-metric-title').textContent = metricTitles[state.progressMetric];
+            document.getElementById('chart-unit-subtitle').textContent = `單位：${unit}`;
+            const peak = dataPoints.length > 0 ? Math.max(...dataPoints) : '-';
+            document.getElementById('chart-pr-value').textContent = peak !== '-' ? `${peak} ${unit}` : '-';
+
+            const ctx = document.getElementById('progressChart').getContext('2d');
+            if (state.chartInstance) state.chartInstance.destroy();
+
+            state.chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels.length ? labels : ['尚無數據'],
+                    datasets: [{
+                        label: unit,
+                        data: dataPoints.length ? dataPoints : [0],
+                        borderColor: '#38bdf8',
+                        backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                        borderWidth: 3,
+                        pointBackgroundColor: '#0f172a',
+                        pointBorderColor: '#38bdf8',
+                        pointBorderWidth: 2,
+                        pointRadius: 5,
+                        pointHoverRadius: 7,
+                        fill: true,
+                        tension: 0.35
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#1e293b',
+                            titleColor: '#f8fafc',
+                            bodyColor: '#38bdf8',
+                            padding: 10,
+                            cornerRadius: 10
+                        }
+                    },
+                    scales: {
+                        x: { grid: { color: 'rgba(148, 163, 184, 0.08)' }, ticks: { color: '#94a3b8', font: { size: 11 } } },
+                        y: { grid: { color: 'rgba(148, 163, 184, 0.08)' }, ticks: { color: '#94a3b8', font: { size: 11 } } }
+                    }
+                }
+            });
+        }
+
+        function getLastSetsForExercise(exerciseId) {
+            const sorted = [...state.history].sort((a, b) => new Date(b.date) - new Date(a.date));
+            for (const record of sorted) {
+                const found = record.exercises.find(e => e.exerciseId === exerciseId);
+                if (found && found.sets.length > 0) return found.sets;
+            }
+            return null;
+        }
+
+        function getExercisePR(exerciseId) {
+            let maxWeight = 0;
+            let max1RM = 0;
+            state.history.forEach(record => {
+                const found = record.exercises.find(e => e.exerciseId === exerciseId);
+                if (!found) return;
+                found.sets.forEach(s => {
+                    if (s.type === 'warmup') return;
+                    const w = parseFloat(s.weight) || 0;
+                    const r = parseInt(s.reps) || 0;
+                    if (w > maxWeight) maxWeight = w;
+                    const e1rm = r > 0 ? w * (1 + r / 30) : 0;
+                    if (e1rm > max1RM) max1RM = e1rm;
+                });
+            });
+            return { maxWeight, max1RM };
+        }
+
+        function renderHistoryList() {
+            const container = document.getElementById('history-list');
+            if (state.history.length === 0) {
+                container.innerHTML = `<div class="p-8 text-center rounded-2xl border border-dashed border-slate-700 text-slate-500 text-sm">尚無訓練歷史紀錄</div>`;
+                return;
+            }
+
+            const sorted = [...state.history].sort((a, b) => new Date(b.date) - new Date(a.date));
+            container.innerHTML = sorted.map(rec => {
+                const d = new Date(rec.date);
+                const dateStr = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+                const mins = Math.round((rec.durationSec || 0) / 60);
+
+                const exSummary = rec.exercises.map(ex => {
+                    const pref = getExercisePref(ex.exerciseId);
+                    const unit = ex.unit || pref.unit || 'kg';
+                    const bestSet = ex.sets.reduce((best, cur) => (cur.weight > (best?.weight || 0) ? cur : best), null);
+                    const bestText = bestSet ? `${toDisplayWeight(bestSet.weight, unit)}${unit} × ${bestSet.reps}` : '';
+                    return `
+                        <div onclick="openSingleExerciseHistoryModal('${ex.exerciseId}')" class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/80 last:border-0 cursor-pointer hover:bg-slate-800/40 px-1 rounded">
+                            <span class="text-slate-300">${ex.name} <span class="text-slate-500">(${ex.sets.length}組)</span></span>
+                            <span class="font-mono text-sky-400 font-semibold">${bestText}</span>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-2.5">
+                        <div class="flex items-start justify-between">
+                            <div>
+                                <h4 class="text-sm font-bold text-white">${rec.title}</h4>
+                                <div class="text-[11px] text-slate-400 mt-0.5">${dateStr} · ${mins} 分鐘</div>
+                            </div>
+                        </div>
+                        <div class="pt-1">${exSummary}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function exportDataJSON() {
+            const payload = {
+                exercises: state.exercises,
+                templates: state.templates,
+                exPrefs: state.exPrefs,
+                history: state.history,
+                exportedAt: new Date().toISOString()
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ironlog-pro-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('已匯出完整 JSON 備份');
+        }
+
+        function importDataJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = e => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data.exercises)) state.exercises = data.exercises;
+                    if (Array.isArray(data.templates)) state.templates = data.templates;
+                    if (data.exPrefs && typeof data.exPrefs === 'object') state.exPrefs = data.exPrefs;
+                    if (Array.isArray(data.history)) state.history = data.history;
+
+                    localStorage.setItem(STORAGE_KEYS.EXERCISES, JSON.stringify(state.exercises));
+                    localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(state.templates));
+                    localStorage.setItem(STORAGE_KEYS.EX_PREFS, JSON.stringify(state.exPrefs));
+                    localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history));
+
+                    renderExerciseLibrary();
+                    renderRoutinesList();
+                    renderHistoryList();
+                    populateProgressSelect();
+                    showToast('備份資料匯入成功！');
+                } catch (err) {
+                    showToast('檔案格式錯誤，無法匯入', 'error');
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function resetDemoData() {
+            state.history = generateMockHistory();
+            localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history));
+            renderProgressChart();
+            renderHistoryList();
+            showToast('已重置模擬成長曲線資料');
+        }
+
+        function clearAllHistory() {
+            showDialog('確定清除所有歷史紀錄？', '此動作無法復原，建議先匯出 JSON 備份。', [
+                { text: '取消', class: 'bg-slate-700 text-white', onClick: closeDialog },
+                { text: '全部清除', class: 'bg-rose-500 text-white font-bold', onClick: () => {
+                    closeDialog();
+                    state.history = [];
+                    localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify([]));
+                    renderHistoryList();
+                    showToast('已清除所有歷史紀錄');
+                }}
+            ]);
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function showDialog(title, message, actions) {
+            document.getElementById('dialog-title').textContent = title;
+            document.getElementById('dialog-message').textContent = message;
+            const actionsEl = document.getElementById('dialog-actions');
+            actionsEl.innerHTML = '';
+            actions.forEach(act => {
+                const btn = document.createElement('button');
+                btn.textContent = act.text;
+                btn.className = `flex-1 h-10 rounded-xl text-xs font-semibold active:scale-95 transition ${act.class}`;
+                btn.onclick = act.onClick;
+                actionsEl.appendChild(btn);
+            });
+            document.getElementById('modal-dialog').classList.remove('hidden');
+        }
+
+        function closeDialog() {
+            document.getElementById('modal-dialog').classList.add('hidden');
+        }
+
+        let toastTimer = null;
+        function showToast(text, type = 'success') {
+            const toast = document.getElementById('toast');
+            const icon = document.getElementById('toast-icon');
+            document.getElementById('toast-text').textContent = text;
+            icon.className = type === 'error'
+                ? 'fa-solid fa-circle-exclamation text-rose-400'
+                : 'fa-solid fa-circle-check text-emerald-400';
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.add('hidden'), 2400);
+        }
+    </script>
+</body>
+</html>
