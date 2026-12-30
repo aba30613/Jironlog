@@ -343,6 +343,47 @@
 
             <!-- ================= 分頁 5: 歷史紀錄 (History) ================= -->
             <section id="view-history" class="hidden space-y-4">
+                <!-- Google Sheet 雲端同步設定與一鍵寫入 -->
+                <div class="p-4 rounded-2xl bg-slate-850 border border-emerald-500/30 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0" id="gsheet-status-dot"></span>
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-300 truncate">Google Sheet 同步設定</h3>
+                        </div>
+                        <span id="gsheet-status-text" class="text-[11px] text-slate-400 shrink-0">尚未設定網址</span>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label class="block text-[11px] text-slate-400">Apps Script Web App 網址 (部署為「任何人」可存取)</label>
+                        <div class="flex gap-2">
+                            <input id="gsheet-webapp-url" type="url" oninput="onGasUrlInputChange()" placeholder="https://script.google.com/macros/s/.../exec"
+                                class="flex-1 h-10 px-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500">
+                            <button onclick="saveGasWebhookUrl()" class="h-10 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-emerald-300 shrink-0 active:scale-95 transition">
+                                儲存
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="syncAllHistoryToGoogleSheet()" id="gsheet-sync-btn" class="h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition">
+                            <i class="fa-solid fa-cloud-arrow-up"></i> 寫入 Google Sheet
+                        </button>
+                        <button onclick="pullHistoryFromGoogleSheet()" id="gsheet-pull-btn" class="h-10 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition">
+                            <i class="fa-solid fa-cloud-arrow-down"></i> 從試算表讀取
+                        </button>
+                    </div>
+                    <button onclick="testGasWebhookConnection()" class="w-full h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 active:scale-95 transition">
+                        <i class="fa-solid fa-plug-circle-check text-sky-400"></i> 測試連線
+                    </button>
+
+                    <div class="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
+                        <span id="gsheet-last-sync">上次同步：尚未同步</span>
+                        <button onclick="openGasScriptGuideModal()" class="text-sky-400 hover:text-sky-300 font-semibold underline underline-offset-2">
+                            查看 Apps Script 範本
+                        </button>
+                    </div>
+                </div>
+
                 <!-- 資料備份與還原區塊 -->
                 <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-3">
                     <div class="flex items-center justify-between">
@@ -371,19 +412,22 @@
 
         </main>
 
-        <!-- 組間休息浮動倒數計時條 -->
+        <!-- 組間休息浮動倒數計時條 (新增小鈴鐺提醒按鈕) -->
         <div id="rest-timer-bar" class="hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(4.5rem+var(--sab))] w-[calc(100%-2rem)] max-w-[480px] z-40 animate-slide-up">
             <div class="p-3 rounded-2xl bg-slate-800/95 backdrop-blur-md border timer-active-ring shadow-2xl flex items-center justify-between gap-2">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-xl bg-sky-500/20 flex items-center justify-center text-sky-400">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-xl bg-sky-500/20 flex items-center justify-center text-sky-400 shrink-0">
                         <i class="fa-solid fa-stopwatch text-lg"></i>
                     </div>
-                    <div>
-                        <div id="rest-timer-label" class="text-[10px] font-bold uppercase tracking-wider text-slate-400">組間休息倒數</div>
+                    <div class="min-w-0">
+                        <div id="rest-timer-label" class="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">組間休息倒數</div>
                         <div id="rest-timer-display" class="text-xl font-extrabold font-mono text-white leading-none">01:30</div>
                     </div>
                 </div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button onclick="enableRestNotifications()" title="開啟到期提醒" class="h-9 w-9 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-amber-300 flex items-center justify-center active:scale-95 transition">
+                        <i class="fa-regular fa-bell"></i>
+                    </button>
                     <button onclick="adjustRestTimer(-5)" class="h-9 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200 active:scale-95 transition">-5s</button>
                     <button onclick="adjustRestTimer(5)" class="h-9 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200 active:scale-95 transition">+5s</button>
                     <button onclick="skipRestTimer()" class="h-9 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-bold text-slate-950 active:scale-95 transition">跳過</button>
@@ -631,7 +675,169 @@
             </div>
         </div>
 
-        <!-- 6. 自訂確認/提示訊息 Modal -->
+        <!-- 6. Google Apps Script 範本說明 Modal -->
+        <div id="modal-gas-guide" class="hidden fixed inset-0 z-[58] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" onclick="closeModal('modal-gas-guide')">
+            <div class="w-full max-w-lg max-h-[85vh] bg-slate-900 rounded-3xl border border-slate-700 flex flex-col overflow-hidden animate-slide-up" onclick="event.stopPropagation()">
+                <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                    <div>
+                        <h4 class="text-base font-bold text-white">Google Apps Script 接線範本</h4>
+                        <p class="text-[11px] text-slate-400">貼到「健身訓練菜單與成長軌跡追蹤表」的擴充功能 → Apps Script</p>
+                    </div>
+                    <button onclick="closeModal('modal-gas-guide')" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="p-4 overflow-y-auto space-y-3 text-xs text-slate-300">
+                    <ol class="list-decimal list-inside space-y-1 text-slate-300">
+                        <li>打開 Google Sheet → 點選「擴充功能」→「Apps Script」。</li>
+                        <li>貼上下方程式碼並按「儲存」，再點「部署」→「新增部署作業」→ 類型選「網頁應用程式」。</li>
+                        <li>「誰可以存取」選「任何人」，部署後複製 <code class="text-emerald-300">/exec</code> 網址貼回 IronLog Pro。</li>
+                    </ol>
+                    <pre id="gas-script-code" class="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-emerald-300 overflow-x-auto whitespace-pre leading-relaxed">function doGet(e) {
+  try {
+    const action = (e && e.parameter && e.parameter.action) ? e.parameter.action : 'read';
+    if (action === 'ping') {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, service: 'IronLog Pro Sync' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName('歷史紀錄明細');
+    if (!sheet || sheet.getLastRow() <= 1) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, records: [] }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 12).getValues();
+    const workoutMap = new Map();
+
+    values.forEach(row => {
+      const workoutId = String(row[0] || '').trim();
+      if (!workoutId) return;
+      const dateRaw = row[1];
+      const dateStr = dateRaw instanceof Date
+        ? dateRaw.toISOString()
+        : (dateRaw ? new Date(dateRaw).toISOString() : new Date().toISOString());
+      const title = String(row[2] || '肌肥大訓練');
+      const durationMin = Number(row[3]) || 0;
+      const exName = String(row[4] || '');
+      const exMuscle = String(row[5] || '胸');
+      const setType = String(row[7] || 'normal');
+      const weight = row[8] === '' ? 0 : Number(row[8]);
+      const reps = row[9] === '' ? 0 : Number(row[9]);
+      const dropsText = String(row[10] || '');
+      const unit = String(row[11] || 'kg');
+
+      if (!workoutMap.has(workoutId)) {
+        workoutMap.set(workoutId, {
+          id: workoutId,
+          title: title,
+          date: dateStr,
+          durationSec: durationMin * 60,
+          exercises: []
+        });
+      }
+      const wk = workoutMap.get(workoutId);
+      let exObj = wk.exercises.find(x => x.name === exName && x.muscle === exMuscle);
+      if (!exObj) {
+        exObj = { name: exName, muscle: exMuscle, unit: unit, sets: [] };
+        wk.exercises.push(exObj);
+      }
+
+      const setObj = { type: setType, weight: weight, reps: reps };
+      if (setType === 'drop' && dropsText) {
+        const drops = [];
+        dropsText.split(',').forEach(part => {
+          const m = part.match(/:\s*([0-9.]+)\s*x\s*([0-9]+)/i);
+          if (m) drops.push({ weight: Number(m[1]), reps: Number(m[2]) });
+        });
+        if (drops.length > 0) setObj.drops = drops;
+      }
+      exObj.sets.push(setObj);
+    });
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, records: Array.from(workoutMap.values()) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, error: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const payload = JSON.parse(e.postData.contents || '{}');
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheetName = '歷史紀錄明細';
+    let sheet = ss.getSheetByName(sheetName);
+    if (!sheet) sheet = ss.insertSheet(sheetName);
+
+    const existingIds = new Set();
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      const idCol = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      idCol.forEach(r => { if (r[0]) existingIds.add(String(r[0])); });
+    }
+
+    const records = Array.isArray(payload.records) ? payload.records : [];
+    const rowsToAppend = [];
+
+    records.forEach(rec => {
+      const workoutId = String(rec.id || '');
+      if (workoutId && existingIds.has(workoutId)) return;
+      const dateStr = rec.date ? new Date(rec.date).toISOString().slice(0, 10) : '';
+      const durationMin = Math.round((rec.durationSec || 0) / 60);
+      (rec.exercises || []).forEach(ex => {
+        (ex.sets || []).forEach((s, idx) => {
+          const dropsText = Array.isArray(s.drops)
+            ? s.drops.map((d, i) => `遞減${i + 1}:${d.weight}x${d.reps}`).join(', ')
+            : '';
+          rowsToAppend.push([
+            workoutId,
+            dateStr,
+            rec.title || '',
+            durationMin,
+            ex.name || '',
+            ex.muscle || '',
+            idx + 1,
+            s.type || 'normal',
+            s.weight ?? '',
+            s.reps ?? '',
+            dropsText,
+            ex.unit || 'kg'
+          ]);
+        });
+      });
+    });
+
+    if (rowsToAppend.length > 0) {
+      const startRow = Math.max(lastRow + 1, 2);
+      sheet.getRange(startRow, 1, rowsToAppend.length, rowsToAppend[0].length).setValues(rowsToAppend);
+    }
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, appendedRows: rowsToAppend.length }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, error: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    lock.releaseLock();
+  }
+}</pre>
+                    <button onclick="copyGasScriptCode()" class="w-full h-10 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2">
+                        <i class="fa-regular fa-copy"></i> 複製 Apps Script 程式碼
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 7. 自訂確認/提示訊息 Modal -->
         <div id="modal-dialog" class="hidden fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
             <div class="w-full max-w-xs bg-slate-800 rounded-2xl border border-slate-700 p-5 text-center space-y-4 shadow-2xl">
                 <h4 id="dialog-title" class="text-base font-bold text-white">提示</h4>
@@ -656,8 +862,19 @@
             TEMPLATES: 'ironlog_templates_v3',
             HISTORY: 'ironlog_history_v3',
             DRAFT: 'ironlog_draft_v3',
-            EX_PREFS: 'ironlog_prefs_v3' // 每個動作獨立偏好：{ [exId]: { unit: 'kg'|'lbs', restSeconds: 90, alternatives: [], note: '' } }
+            EX_PREFS: 'ironlog_prefs_v3', // 每個動作獨立偏好：{ [exId]: { unit: 'kg'|'lbs', restSeconds: 90, alternatives: [], note: '' } }
+            REST_TIMER: 'ironlog_rest_timer_v3', // 組間休息結束時間戳記持久化
+            GSHEET_URL: 'ironlog_gsheet_webapp_url_v1',
+            GSHEET_LAST_SYNC: 'ironlog_gsheet_last_sync_v1'
         };
+
+        // ===== 通知與 Web Push 設定區 =====
+        const PUSH_CONFIG = {
+            enabled: false, // 接上後端 API 後改成 true
+            apiBase: 'https://你的後端網址', // 例如 Cloudflare Workers / Node.js API
+            vapidPublicKey: '你的_VAPID_PUBLIC_KEY'
+        };
+        let pushSubscriptionCache = null;
 
         const KG_TO_LBS = 2.20462;
         const MUSCLE_GROUPS = ['全部', '胸', '背', '腿與臀', '肩', '手臂', '核心'];
@@ -748,6 +965,8 @@
             templates: [],
             history: [],
             exPrefs: {},
+            gasWebhookUrl: '',
+            gasLastSync: '',
             activeWorkout: null,
             editingTemplate: null,
             pickerTarget: 'workout',
@@ -759,6 +978,8 @@
             workoutTimerInterval: null,
             restTimerInterval: null,
             restTimeLeft: 0,
+            restEndTime: null,
+            restLabel: '組間休息倒數',
             chartInstance: null,
             singleExChartInstance: null
         };
@@ -771,11 +992,23 @@
             renderExerciseLibrary();
             populateProgressSelect();
             renderHistoryList();
+            renderGasSyncSettingsUI();
 
             if (state.activeWorkout) {
                 showActiveWorkoutUI();
             }
+
+            // 註冊 Service Worker 並恢復背景休息倒數
+            registerServiceWorkerForPush();
+            syncRestTimerFromStorage();
         };
+
+        // 切回前景時立刻校正倒數秒數
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                syncRestTimerFromStorage();
+            }
+        });
 
         function loadData() {
             const savedEx = localStorage.getItem(STORAGE_KEYS.EXERCISES);
@@ -789,6 +1022,9 @@
             const savedPrefs = localStorage.getItem(STORAGE_KEYS.EX_PREFS);
             state.exPrefs = savedPrefs ? JSON.parse(savedPrefs) : {};
 
+            state.gasWebhookUrl = localStorage.getItem(STORAGE_KEYS.GSHEET_URL) || '';
+            state.gasLastSync = localStorage.getItem(STORAGE_KEYS.GSHEET_LAST_SYNC) || '';
+
             const savedHist = localStorage.getItem(STORAGE_KEYS.HISTORY);
             if (savedHist) {
                 state.history = JSON.parse(savedHist);
@@ -800,6 +1036,223 @@
             const savedDraft = localStorage.getItem(STORAGE_KEYS.DRAFT);
             if (savedDraft) {
                 state.activeWorkout = JSON.parse(savedDraft);
+            }
+        }
+
+        // ---- Google Sheet Apps Script 同步設定 ----
+        function renderGasSyncSettingsUI() {
+            const input = document.getElementById('gsheet-webapp-url');
+            const dot = document.getElementById('gsheet-status-dot');
+            const statusText = document.getElementById('gsheet-status-text');
+            const lastSyncEl = document.getElementById('gsheet-last-sync');
+            if (!input) return;
+
+            input.value = state.gasWebhookUrl || '';
+            const hasUrl = Boolean(state.gasWebhookUrl && state.gasWebhookUrl.trim());
+            dot.className = `w-2 h-2 rounded-full shrink-0 ${hasUrl ? 'bg-emerald-400' : 'bg-slate-500'}`;
+            statusText.textContent = hasUrl ? '已設定網址' : '尚未設定網址';
+            statusText.className = `text-[11px] shrink-0 ${hasUrl ? 'text-emerald-400 font-semibold' : 'text-slate-400'}`;
+            lastSyncEl.textContent = state.gasLastSync ? `上次同步：${state.gasLastSync}` : '上次同步：尚未同步';
+        }
+
+        function onGasUrlInputChange() {
+            const val = document.getElementById('gsheet-webapp-url').value.trim();
+            const statusText = document.getElementById('gsheet-status-text');
+            if (val !== state.gasWebhookUrl) {
+                statusText.textContent = '尚未儲存';
+                statusText.className = 'text-[11px] shrink-0 text-amber-400';
+            }
+        }
+
+        function saveGasWebhookUrl() {
+            const val = (document.getElementById('gsheet-webapp-url').value || '').trim();
+            if (val && !/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(val)) {
+                showToast('請輸入有效的 Apps Script /exec 網址', 'error');
+                return;
+            }
+            state.gasWebhookUrl = val;
+            localStorage.setItem(STORAGE_KEYS.GSHEET_URL, val);
+            renderGasSyncSettingsUI();
+            showToast(val ? '已儲存 Google Sheet 同步網址' : '已清除同步網址');
+        }
+
+        function buildSheetPayload(records) {
+            return {
+                app: 'IronLog Pro',
+                syncedAt: new Date().toISOString(),
+                records: records
+            };
+        }
+
+        async function postToGasWebhook(payload) {
+            const url = (state.gasWebhookUrl || '').trim();
+            if (!url) {
+                throw new Error('請先輸入並儲存 Google Apps Script Web App 網址');
+            }
+            // Google Apps Script Web App 支援 no-cors 避免瀏覽器預檢阻擋，無法讀回 JSON 時以送出成功處理
+            await fetch(url, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify(payload)
+            });
+        }
+
+        async function testGasWebhookConnection() {
+            const url = (document.getElementById('gsheet-webapp-url').value || '').trim();
+            if (!url) {
+                showToast('請先輸入 Apps Script Web App 網址', 'error');
+                return;
+            }
+            try {
+                await fetch(url, { method: 'GET', mode: 'no-cors' });
+                showToast('已送出連線測試（請確認部署權限為「任何人」）');
+            } catch (err) {
+                showToast('連線測試失敗，請檢查網址', 'error');
+            }
+        }
+
+        async function syncAllHistoryToGoogleSheet() {
+            const url = (document.getElementById('gsheet-webapp-url').value || '').trim();
+            if (!url) {
+                showToast('請先輸入並儲存 Google Sheet 同步網址', 'error');
+                return;
+            }
+            state.gasWebhookUrl = url;
+            localStorage.setItem(STORAGE_KEYS.GSHEET_URL, url);
+
+            if (!state.history || state.history.length === 0) {
+                showToast('目前沒有可寫入的歷史紀錄', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('gsheet-sync-btn');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> 寫入中...`;
+
+            try {
+                await postToGasWebhook(buildSheetPayload(state.history));
+                const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+                state.gasLastSync = nowStr;
+                localStorage.setItem(STORAGE_KEYS.GSHEET_LAST_SYNC, nowStr);
+                renderGasSyncSettingsUI();
+                showToast(`已送出 ${state.history.length} 筆訓練紀錄至 Google Sheet`);
+            } catch (err) {
+                showToast(err.message || '寫入失敗', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
+        }
+
+        async function syncSingleRecordToGoogleSheet(recordId) {
+            const url = (state.gasWebhookUrl || '').trim();
+            if (!url) {
+                showToast('請先在上方設定並儲存 Apps Script 網址', 'error');
+                return;
+            }
+            const rec = state.history.find(r => r.id === recordId);
+            if (!rec) return;
+
+            try {
+                await postToGasWebhook(buildSheetPayload([rec]));
+                const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+                state.gasLastSync = nowStr;
+                localStorage.setItem(STORAGE_KEYS.GSHEET_LAST_SYNC, nowStr);
+                renderGasSyncSettingsUI();
+                showToast(`已同步「${rec.title}」至 Google Sheet`);
+            } catch (err) {
+                showToast(err.message || '單筆同步失敗', 'error');
+            }
+        }
+
+        async function pullHistoryFromGoogleSheet() {
+            const url = (document.getElementById('gsheet-webapp-url').value || state.gasWebhookUrl || '').trim();
+            if (!url) {
+                showToast('請先輸入並儲存 Google Apps Script 網址', 'error');
+                return;
+            }
+            state.gasWebhookUrl = url;
+            localStorage.setItem(STORAGE_KEYS.GSHEET_URL, url);
+
+            const btn = document.getElementById('gsheet-pull-btn');
+            const originalHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> 讀取中...`;
+            }
+
+            try {
+                const sep = url.includes('?') ? '&' : '?';
+                const res = await fetch(`${url}${sep}action=read&t=${Date.now()}`, { method: 'GET' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                if (!data || !data.ok) throw new Error(data?.error || 'Apps Script 回傳格式錯誤');
+
+                const remoteRecords = Array.isArray(data.records) ? data.records : [];
+                if (remoteRecords.length === 0) {
+                    showToast('試算表目前沒有可讀取的歷史紀錄');
+                    return;
+                }
+
+                // 補齊 exerciseId，讓圖表與單一動作歷史能正確對應
+                const normalized = remoteRecords.map(rec => ({
+                    ...rec,
+                    exercises: (rec.exercises || []).map(ex => {
+                        const matched = state.exercises.find(e => e.name === ex.name) ||
+                                        state.exercises.find(e => e.name === ex.name && e.muscle === ex.muscle);
+                        return {
+                            ...ex,
+                            exerciseId: ex.exerciseId || (matched ? matched.id : `gs_${ex.name}`)
+                        };
+                    })
+                }));
+
+                // 合併現有本地紀錄（以 id 去重，試算表資料優先更新）
+                const map = new Map();
+                state.history.forEach(r => map.set(String(r.id), r));
+                let addedCount = 0;
+                normalized.forEach(r => {
+                    const key = String(r.id);
+                    if (!map.has(key)) addedCount++;
+                    map.set(key, r);
+                });
+
+                state.history = Array.from(map.values()).sort((a, b) => new Date(b.date) - new Date(a.date));
+                localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history));
+
+                const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+                state.gasLastSync = nowStr;
+                localStorage.setItem(STORAGE_KEYS.GSHEET_LAST_SYNC, nowStr);
+
+                renderGasSyncSettingsUI();
+                renderHistoryList();
+                populateProgressSelect();
+                renderProgressChart();
+                showToast(`已從試算表讀取 ${normalized.length} 筆紀錄（新增 ${addedCount} 筆）`);
+            } catch (err) {
+                console.error(err);
+                showToast('讀取失敗：請確認已更新 Apps Script 範本並重新部署為新版本', 'error');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = originalHtml;
+                }
+            }
+        }
+
+        function openGasScriptGuideModal() {
+            document.getElementById('modal-gas-guide').classList.remove('hidden');
+        }
+
+        function copyGasScriptCode() {
+            const codeEl = document.getElementById('gas-script-code');
+            const text = codeEl ? codeEl.textContent : '';
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => showToast('已複製 Apps Script 程式碼'));
+            } else {
+                showToast('請手動選取並複製程式碼');
             }
         }
 
@@ -977,6 +1430,7 @@
                 populateProgressSelect();
                 renderProgressChart();
             } else if (tabName === 'history') {
+                renderGasSyncSettingsUI();
                 renderHistoryList();
             }
         }
@@ -1199,7 +1653,6 @@
                                <i class="fa-solid fa-xmark text-xs"></i>
                            </button>`;
 
-                    // ★ 新增：遞減組獨立小記區塊 (遞減1、遞減2、遞減3...)
                     let dropsHtml = '';
                     if (s.type === 'drop') {
                         if (!Array.isArray(s.drops)) s.drops = [{ weightKg: '', reps: '' }];
@@ -1421,7 +1874,6 @@
             persistTargetContext(mode);
         }
 
-        // ★ 遞減組子項目操作：新增、刪除、更新重量、更新次數
         function addDropEntry(mode, exIdx, setIdx) {
             const list = getTargetExerciseList(mode);
             const set = list[exIdx].sets[setIdx];
@@ -1447,7 +1899,7 @@
             const list = getTargetExerciseList(mode);
             const ex = list[exIdx];
             const unit = ex.unit || 'kg';
-            const set = ex.sets[setIdx];
+            const set = list[exIdx].sets[setIdx];
             if (!Array.isArray(set.drops)) set.drops = [];
             if (!set.drops[dropIdx]) set.drops[dropIdx] = { weightKg: '', reps: '' };
             set.drops[dropIdx].weightKg = val === '' ? '' : toKgWeight(val, unit);
@@ -1837,50 +2289,218 @@
             ]);
         }
 
-        // ---- 組間休息計時器 ----
+        // ---- 組間休息計時器 (支援背景準確續跑 + 到期通知與提示音 + Web Push 接線) ----
+        function saveRestTimerState(endTime, label) {
+            if (!endTime) {
+                localStorage.removeItem(STORAGE_KEYS.REST_TIMER);
+                return;
+            }
+            localStorage.setItem(STORAGE_KEYS.REST_TIMER, JSON.stringify({ endTime, label }));
+        }
+
+        function playRestDoneAlert() {
+            try {
+                if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = 880;
+                gain.gain.value = 0.15;
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                setTimeout(() => { osc.stop(); ctx.close(); }, 350);
+            } catch (_) {}
+        }
+
+        function urlBase64ToUint8Array(base64String) {
+            const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+            const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+            const rawData = window.atob(base64);
+            return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
+        }
+
+        async function registerServiceWorkerForPush() {
+            if (!('serviceWorker' in navigator)) return null;
+            try {
+                return await navigator.serviceWorker.register('./sw.js');
+            } catch (err) {
+                console.warn('Service Worker 註冊失敗:', err);
+                return null;
+            }
+        }
+
+        async function enableRestNotifications() {
+            if (!('Notification' in window)) {
+                showToast('此瀏覽器不支援系統通知', 'error');
+                return false;
+            }
+
+            const permission = await Notification.requestPermission();
+            if (permission !== 'granted') {
+                showToast('未允許通知權限，僅提供畫面與提示音提醒', 'error');
+                return false;
+            }
+
+            if (PUSH_CONFIG.enabled && 'PushManager' in window && 'serviceWorker' in navigator) {
+                try {
+                    const reg = await navigator.serviceWorker.ready;
+                    pushSubscriptionCache = await reg.pushManager.getSubscription();
+                    if (!pushSubscriptionCache) {
+                        pushSubscriptionCache = await reg.pushManager.subscribe({
+                            userVisibleOnly: true,
+                            applicationServerKey: urlBase64ToUint8Array(PUSH_CONFIG.vapidPublicKey)
+                        });
+                    }
+                } catch (err) {
+                    console.warn('Web Push 訂閱失敗:', err);
+                }
+            }
+
+            showToast('已開啟休息到期提醒！');
+            return true;
+        }
+
+        async function showLocalRestDoneNotification(label = '組間休息結束') {
+            if (!('Notification' in window) || Notification.permission !== 'granted') return;
+            try {
+                if ('serviceWorker' in navigator) {
+                    const reg = await navigator.serviceWorker.ready;
+                    if (reg && reg.showNotification) {
+                        await reg.showNotification(label, {
+                            body: '休息時間到，開始下一組！',
+                            tag: 'ironlog-rest-done',
+                            renotify: true
+                        });
+                        return;
+                    }
+                }
+            } catch (_) {}
+
+            try {
+                new Notification(label, { body: '休息時間到，開始下一組！' });
+            } catch (_) {}
+        }
+
+        async function schedulePushRestAlert(endTime, label) {
+            if (!PUSH_CONFIG.enabled || !pushSubscriptionCache) return;
+            try {
+                await fetch(`${PUSH_CONFIG.apiBase}/schedule-rest-push`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        subscription: pushSubscriptionCache,
+                        endTime,
+                        title: '組間休息結束！',
+                        body: label ? `${label} 休息時間到，開始下一組` : '休息時間到，開始下一組'
+                    })
+                });
+            } catch (err) {
+                console.warn('排程背景推播失敗:', err);
+            }
+        }
+
+        async function cancelPushRestAlert() {
+            if (!PUSH_CONFIG.enabled || !pushSubscriptionCache) return;
+            try {
+                await fetch(`${PUSH_CONFIG.apiBase}/cancel-rest-push`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        endpoint: pushSubscriptionCache.endpoint
+                    })
+                });
+            } catch (_) {}
+        }
+
         function startRestTimer(seconds, exerciseName = '') {
             clearInterval(state.restTimerInterval);
-            state.restTimeLeft = seconds;
-            document.getElementById('rest-timer-label').textContent = exerciseName ? `休息倒數 · ${exerciseName}` : '組間休息倒數';
+            const label = exerciseName ? `休息倒數 · ${exerciseName}` : '組間休息倒數';
+            const endTime = Date.now() + seconds * 1000;
+            state.restEndTime = endTime;
+            state.restLabel = label;
+            saveRestTimerState(endTime, label);
+            schedulePushRestAlert(endTime, label);
+
+            document.getElementById('rest-timer-label').textContent = label;
+            document.getElementById('rest-timer-bar').classList.remove('hidden');
+            syncRestTimerFromStorage();
+
+            state.restTimerInterval = setInterval(syncRestTimerFromStorage, 250);
+        }
+
+        function syncRestTimerFromStorage() {
+            const raw = localStorage.getItem(STORAGE_KEYS.REST_TIMER);
+            if (!raw) return;
+            let saved = null;
+            try { saved = JSON.parse(raw); } catch (_) { return; }
+            if (!saved?.endTime) return;
+
+            const remainingSec = Math.ceil((saved.endTime - Date.now()) / 1000);
+            state.restEndTime = saved.endTime;
+            state.restLabel = saved.label || '組間休息倒數';
+
+            if (remainingSec <= 0) {
+                const wasLabel = state.restLabel || '組間休息結束';
+                skipRestTimer();
+                playRestDoneAlert();
+                showLocalRestDoneNotification(wasLabel);
+                showToast('休息時間到，開始下一組！');
+                return;
+            }
+
+            state.restTimeLeft = remainingSec;
+            document.getElementById('rest-timer-label').textContent = state.restLabel;
             document.getElementById('rest-timer-bar').classList.remove('hidden');
             updateRestTimerDisplay();
 
-            state.restTimerInterval = setInterval(() => {
-                state.restTimeLeft--;
-                if (state.restTimeLeft <= 0) {
-                    skipRestTimer();
-                    showToast('休息時間到，開始下一組！');
-                } else {
-                    updateRestTimerDisplay();
-                }
-            }, 1000);
+            if (!state.restTimerInterval) {
+                state.restTimerInterval = setInterval(syncRestTimerFromStorage, 250);
+            }
         }
 
         function updateRestTimerDisplay() {
-            const m = String(Math.floor(state.restTimeLeft / 60)).padStart(2, '0');
-            const s = String(state.restTimeLeft % 60).padStart(2, '0');
+            const sec = Math.max(0, state.restTimeLeft);
+            const m = String(Math.floor(sec / 60)).padStart(2, '0');
+            const s = String(sec % 60).padStart(2, '0');
             document.getElementById('rest-timer-display').textContent = `${m}:${s}`;
         }
 
         function adjustRestTimer(delta) {
-            state.restTimeLeft = Math.max(5, state.restTimeLeft + delta);
-            updateRestTimerDisplay();
+            const base = state.restEndTime && state.restEndTime > Date.now() ? state.restEndTime : Date.now();
+            const nextEnd = Math.max(Date.now() + 5000, base + delta * 1000);
+            state.restEndTime = nextEnd;
+            saveRestTimerState(nextEnd, state.restLabel || '組間休息倒數');
+            schedulePushRestAlert(nextEnd, state.restLabel || '組間休息倒數');
+            syncRestTimerFromStorage();
         }
 
         function skipRestTimer() {
             clearInterval(state.restTimerInterval);
+            state.restTimerInterval = null;
+            state.restEndTime = null;
+            state.restTimeLeft = 0;
+            saveRestTimerState(null);
+            cancelPushRestAlert();
             document.getElementById('rest-timer-bar').classList.add('hidden');
         }
 
         // ---- 完成與取消訓練 ----
         function promptFinishWorkout() {
-            showDialog('完成本次訓練？', '將會把本次有填寫重量與次數的組數（含遞減1/2/3）儲存至歷史紀錄，並更新各動作成長軌跡。', [
+            const hasGas = Boolean(state.gasWebhookUrl && state.gasWebhookUrl.trim());
+            const msg = hasGas
+                ? '將會把本次有效組數儲存至歷史紀錄，並自動同步到已設定的 Google Sheet。'
+                : '將會把本次有填寫重量與次數的組數（含遞減1/2/3）儲存至歷史紀錄，並更新各動作成長軌跡。';
+            showDialog('完成本次訓練？', msg, [
                 { text: '繼續訓練', class: 'bg-slate-700 text-white', onClick: closeDialog },
                 { text: '確定儲存', class: 'bg-emerald-500 text-slate-950 font-bold', onClick: finishWorkout }
             ]);
         }
 
-        function finishWorkout() {
+        async function finishWorkout() {
             closeDialog();
             if (!state.activeWorkout) return;
 
@@ -1929,8 +2549,20 @@
             localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(state.history));
 
             clearActiveWorkoutState();
-            showToast('訓練已儲存！辛苦了 💪');
             switchTab('history');
+
+            if (state.gasWebhookUrl && state.gasWebhookUrl.trim()) {
+                try {
+                    await postToGasWebhook(buildSheetPayload([newRecord]));
+                    const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+                    state.gasLastSync = nowStr;
+                    localStorage.setItem(STORAGE_KEYS.GSHEET_LAST_SYNC, nowStr);
+                    renderGasSyncSettingsUI();
+                    showToast('訓練已儲存並同步至 Google Sheet 💪');
+                    return;
+                } catch (_) {}
+            }
+            showToast('訓練已儲存！辛苦了 💪');
         }
 
         function promptCancelWorkout() {
@@ -2487,11 +3119,15 @@
 
                 return `
                     <div class="p-4 rounded-2xl bg-slate-850 border border-slate-800 space-y-2.5">
-                        <div class="flex items-start justify-between">
+                        <div class="flex items-start justify-between gap-2">
                             <div>
                                 <h4 class="text-sm font-bold text-white">${rec.title}</h4>
                                 <div class="text-[11px] text-slate-400 mt-0.5">${dateStr} · ${mins} 分鐘</div>
                             </div>
+                            <button onclick="syncSingleRecordToGoogleSheet('${rec.id}')" title="同步此筆至 Google Sheet"
+                                class="h-8 px-2.5 rounded-lg bg-slate-800 hover:bg-emerald-500/20 border border-slate-700 text-[11px] font-semibold text-emerald-300 flex items-center gap-1 shrink-0 active:scale-95 transition">
+                                <i class="fa-solid fa-cloud-arrow-up text-[10px]"></i> 同步
+                            </button>
                         </div>
                         <div class="pt-1">${exSummary}</div>
                     </div>
@@ -2505,6 +3141,7 @@
                 templates: state.templates,
                 exPrefs: state.exPrefs,
                 history: state.history,
+                gsheetWebhookUrl: state.gasWebhookUrl,
                 exportedAt: new Date().toISOString()
             };
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -2528,6 +3165,10 @@
                     if (Array.isArray(data.templates)) state.templates = data.templates;
                     if (data.exPrefs && typeof data.exPrefs === 'object') state.exPrefs = data.exPrefs;
                     if (Array.isArray(data.history)) state.history = data.history;
+                    if (typeof data.gsheetWebhookUrl === 'string') {
+                        state.gasWebhookUrl = data.gsheetWebhookUrl;
+                        localStorage.setItem(STORAGE_KEYS.GSHEET_URL, state.gasWebhookUrl);
+                    }
 
                     localStorage.setItem(STORAGE_KEYS.EXERCISES, JSON.stringify(state.exercises));
                     localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(state.templates));
@@ -2536,6 +3177,7 @@
 
                     renderExerciseLibrary();
                     renderRoutinesList();
+                    renderGasSyncSettingsUI();
                     renderHistoryList();
                     populateProgressSelect();
                     showToast('備份資料匯入成功！');
