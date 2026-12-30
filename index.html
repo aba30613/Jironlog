@@ -105,6 +105,31 @@
             animation: repMotion 1.6s ease-in-out infinite;
             transform-origin: center bottom;
         }
+    
+        /* 大字倒數與到期全螢幕提醒 Overlay */
+        #rest-big-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 95;
+            background: rgba(2, 6, 23, 0.96);
+            backdrop-filter: blur(12px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            text-align: center;
+        }
+        #rest-big-overlay.hidden { display: none; }
+        #rest-big-overlay.done-mode {
+            background: rgba(6, 78, 59, 0.97);
+            animation: restDoneFlash 0.85s ease-in-out infinite alternate;
+        }
+        @keyframes restDoneFlash {
+            from { background: rgba(6, 78, 59, 0.97); }
+            to { background: rgba(146, 64, 14, 0.97); }
+        }
+
     </style>
 </head>
 <body class="bg-slate-950 text-slate-100 antialiased selection:bg-sky-500/30">
@@ -171,6 +196,9 @@
                     <!-- 訓練名稱輸入列 -->
                     <div class="flex items-center gap-2">
                         <input id="active-workout-title" type="text" value="肌肥大訓練" onchange="saveDraft()" class="flex-1 bg-transparent text-xl font-bold text-white border-b border-transparent focus:border-sky-500 focus:outline-none pb-1" placeholder="輸入訓練名稱...">
+                        <button onclick="openManualRestTimer()" title="手動啟動組間休息倒數" class="h-9 px-3 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-xs font-bold text-sky-300 flex items-center gap-1.5 transition shrink-0">
+                            <i class="fa-solid fa-stopwatch"></i> 休息
+                        </button>
                         <button onclick="promptCancelWorkout()" class="h-9 px-3 rounded-lg text-xs font-medium text-rose-400 hover:bg-rose-500/10 transition shrink-0">
                             取消
                         </button>
@@ -412,25 +440,83 @@
 
         </main>
 
-        <!-- 組間休息浮動倒數計時條 (新增小鈴鐺提醒按鈕) -->
+        <!-- 組間休息浮動倒數計時條 (可展開為圓環倒數面板 + 暫停/重設/快捷秒數) -->
         <div id="rest-timer-bar" class="hidden fixed left-1/2 -translate-x-1/2 bottom-[calc(4.5rem+var(--sab))] w-[calc(100%-2rem)] max-w-[480px] z-40 animate-slide-up">
-            <div class="p-3 rounded-2xl bg-slate-800/95 backdrop-blur-md border timer-active-ring shadow-2xl flex items-center justify-between gap-2">
-                <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-10 h-10 rounded-xl bg-sky-500/20 flex items-center justify-center text-sky-400 shrink-0">
-                        <i class="fa-solid fa-stopwatch text-lg"></i>
+            <div class="rounded-2xl bg-slate-850/95 backdrop-blur-md border timer-active-ring shadow-2xl overflow-hidden">
+                <!-- 精簡列 -->
+                <div class="p-3 flex items-center justify-between gap-2">
+                    <div onclick="toggleRestTimerExpand()" class="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
+                        <div class="relative w-11 h-11 shrink-0 flex items-center justify-center">
+                            <svg class="w-11 h-11 -rotate-90" viewBox="0 0 44 44">
+                                <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="3.5"></circle>
+                                <circle id="rest-ring-mini" cx="22" cy="22" r="18" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="113.1" stroke-dashoffset="0"></circle>
+                            </svg>
+                            <i class="fa-solid fa-stopwatch text-sky-400 text-xs absolute"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <span id="rest-timer-label" class="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">組間休息倒數</span>
+                                <span id="rest-paused-badge" class="hidden px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold">已暫停</span>
+                            </div>
+                            <div id="rest-timer-display" class="text-xl font-extrabold font-mono text-white leading-tight">01:30</div>
+                        </div>
                     </div>
-                    <div class="min-w-0">
-                        <div id="rest-timer-label" class="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">組間休息倒數</div>
-                        <div id="rest-timer-display" class="text-xl font-extrabold font-mono text-white leading-none">01:30</div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button onclick="toggleRestTimerPause()" id="rest-pause-btn-mini" title="暫停/繼續" class="h-9 w-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 flex items-center justify-center active:scale-95 transition">
+                            <i class="fa-solid fa-pause"></i>
+                        </button>
+                        <button onclick="adjustRestTimer(-10)" class="h-9 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200 active:scale-95 transition">-10s</button>
+                        <button onclick="adjustRestTimer(10)" class="h-9 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200 active:scale-95 transition">+10s</button>
+                        <button onclick="completeRestTimer()" id="rest-complete-btn-mini" class="hidden h-9 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-extrabold text-slate-950 shadow-lg shadow-emerald-500/30 active:scale-95 transition animate-pulse">完成</button>
+                        <button onclick="skipRestTimer()" id="rest-skip-btn-mini" class="h-9 px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-bold text-slate-950 active:scale-95 transition">跳過</button>
+                        <button onclick="toggleRestTimerExpand()" id="rest-expand-btn" title="展開倒數器" class="h-9 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center active:scale-95 transition">
+                            <i class="fa-solid fa-chevron-up text-xs"></i>
+                        </button>
                     </div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                    <button onclick="enableRestNotifications()" title="開啟到期提醒" class="h-9 w-9 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-amber-300 flex items-center justify-center active:scale-95 transition">
-                        <i class="fa-regular fa-bell"></i>
-                    </button>
-                    <button onclick="adjustRestTimer(-5)" class="h-9 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200 active:scale-95 transition">-5s</button>
-                    <button onclick="adjustRestTimer(5)" class="h-9 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold text-slate-200 active:scale-95 transition">+5s</button>
-                    <button onclick="skipRestTimer()" class="h-9 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-bold text-slate-950 active:scale-95 transition">跳過</button>
+
+                <!-- 展開式完整倒數面板 -->
+                <div id="rest-timer-expanded" class="hidden px-4 pb-4 pt-2 border-t border-slate-800/90 space-y-3 bg-slate-900/60">
+                    <div class="flex items-center justify-center py-1">
+                        <div class="relative w-36 h-36 flex items-center justify-center">
+                            <svg class="w-36 h-36 -rotate-90" viewBox="0 0 144 144">
+                                <circle cx="72" cy="72" r="62" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="8"></circle>
+                                <circle id="rest-ring-large" cx="72" cy="72" r="62" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" stroke-dasharray="389.56" stroke-dashoffset="0"></circle>
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                                <span id="rest-timer-display-lg" class="text-3xl font-extrabold font-mono text-white tracking-tight">01:30</span>
+                                <span id="rest-total-hint" class="text-[10px] text-slate-400 font-mono mt-0.5">/ 01:30</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 快捷秒數切換 -->
+                    <div class="grid grid-cols-5 gap-1.5">
+                        <button onclick="setRestTimerDuration(45)" class="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200">45s</button>
+                        <button onclick="setRestTimerDuration(60)" class="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200">60s</button>
+                        <button onclick="setRestTimerDuration(90)" class="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200">90s</button>
+                        <button onclick="setRestTimerDuration(120)" class="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200">120s</button>
+                        <button onclick="setRestTimerDuration(180)" class="h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200">180s</button>
+                    </div>
+
+                    <!-- 控制列 -->
+                    <div class="grid grid-cols-4 gap-1.5">
+                        <button onclick="toggleRestTimerPause()" id="rest-pause-btn-lg" class="h-9 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-xs font-bold text-sky-300 flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-pause"></i> <span>暫停</span>
+                        </button>
+                        <button onclick="resetRestTimer()" class="h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-rotate-left"></i> 重設
+                        </button>
+                        <button onclick="enableRestNotifications()" class="h-9 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-bold text-amber-300 flex items-center justify-center gap-1">
+                            <i class="fa-regular fa-bell"></i> 提醒
+                        </button>
+                        <button onclick="completeRestTimer()" id="rest-complete-btn-lg" class="hidden col-span-4 h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-extrabold text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/30 active:scale-95 transition">
+                            <i class="fa-solid fa-check-circle"></i> 休息完成，繼續訓練
+                        </button>
+                        <button onclick="skipRestTimer()" id="rest-skip-btn-lg" class="h-9 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-bold text-rose-300 flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-forward-step"></i> 結束
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -978,7 +1064,11 @@ function doPost(e) {
             workoutTimerInterval: null,
             restTimerInterval: null,
             restTimeLeft: 0,
+            restTotalSec: 90,
             restEndTime: null,
+            restPausedRemaining: null,
+            restPendingComplete: false,
+            restExpanded: false,
             restLabel: '組間休息倒數',
             chartInstance: null,
             singleExChartInstance: null
@@ -1007,6 +1097,9 @@ function doPost(e) {
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
                 syncRestTimerFromStorage();
+                if (state.restEndTime && state.restEndTime > Date.now()) {
+                    requestRestWakeLock();
+                }
             }
         });
 
@@ -2289,13 +2382,78 @@ function doPost(e) {
             ]);
         }
 
-        // ---- 組間休息計時器 (支援背景準確續跑 + 到期通知與提示音 + Web Push 接線) ----
-        function saveRestTimerState(endTime, label) {
-            if (!endTime) {
+        // ---- 組間休息計時器 (支援圓環進度、暫停/重設、快捷秒數、背景準確續跑 + 到期通知與提示音) ----
+        function saveRestTimerState(payload) {
+            if (!payload) {
                 localStorage.removeItem(STORAGE_KEYS.REST_TIMER);
                 return;
             }
-            localStorage.setItem(STORAGE_KEYS.REST_TIMER, JSON.stringify({ endTime, label }));
+            localStorage.setItem(STORAGE_KEYS.REST_TIMER, JSON.stringify(payload));
+        }
+
+        function formatMMSS(sec) {
+            const s = Math.max(0, Math.floor(sec));
+            const mm = String(Math.floor(s / 60)).padStart(2, '0');
+            const ss = String(s % 60).padStart(2, '0');
+            return `${mm}:${ss}`;
+        }
+
+        function updateRestRingUI(remainingSec, totalSec, isPaused) {
+            const safeTotal = Math.max(1, totalSec || remainingSec || 90);
+            const ratio = Math.max(0, Math.min(1, remainingSec / safeTotal));
+
+            const miniCircle = document.getElementById('rest-ring-mini');
+            const largeCircle = document.getElementById('rest-ring-large');
+            const miniCirc = 2 * Math.PI * 18;
+            const largeCirc = 2 * Math.PI * 62;
+
+            if (miniCircle) {
+                miniCircle.style.strokeDasharray = miniCirc.toFixed(2);
+                miniCircle.style.strokeDashoffset = (miniCirc * (1 - ratio)).toFixed(2);
+                miniCircle.setAttribute('stroke', isPaused ? '#fbbf24' : (remainingSec <= 10 ? '#fb7185' : '#38bdf8'));
+            }
+            if (largeCircle) {
+                largeCircle.style.strokeDasharray = largeCirc.toFixed(2);
+                largeCircle.style.strokeDashoffset = (largeCirc * (1 - ratio)).toFixed(2);
+                largeCircle.setAttribute('stroke', isPaused ? '#fbbf24' : (remainingSec <= 10 ? '#fb7185' : '#38bdf8'));
+            }
+
+            const disp = formatMMSS(remainingSec);
+            document.getElementById('rest-timer-display').textContent = disp;
+            const dispLg = document.getElementById('rest-timer-display-lg');
+            if (dispLg) dispLg.textContent = disp;
+            const totalHint = document.getElementById('rest-total-hint');
+            if (totalHint) totalHint.textContent = `/ ${formatMMSS(safeTotal)}`;
+
+            const badge = document.getElementById('rest-paused-badge');
+            if (badge) badge.classList.toggle('hidden', !isPaused);
+
+            const miniBtn = document.getElementById('rest-pause-btn-mini');
+            if (miniBtn) {
+                miniBtn.innerHTML = isPaused ? '<i class="fa-solid fa-play"></i>' : '<i class="fa-solid fa-pause"></i>';
+                miniBtn.title = isPaused ? '繼續倒數' : '暫停倒數';
+            }
+            const lgBtn = document.getElementById('rest-pause-btn-lg');
+            if (lgBtn) {
+                lgBtn.innerHTML = isPaused
+                    ? '<i class="fa-solid fa-play"></i> <span>繼續</span>'
+                    : '<i class="fa-solid fa-pause"></i> <span>暫停</span>';
+            }
+        }
+
+        function toggleRestTimerExpand() {
+            state.restExpanded = !state.restExpanded;
+            const panel = document.getElementById('rest-timer-expanded');
+            const icon = document.querySelector('#rest-expand-btn i');
+            if (panel) panel.classList.toggle('hidden', !state.restExpanded);
+            if (icon) icon.className = state.restExpanded ? 'fa-solid fa-chevron-down text-xs' : 'fa-solid fa-chevron-up text-xs';
+        }
+
+        function openManualRestTimer() {
+            const currentEx = state.activeWorkout?.exercises?.[0];
+            const sec = currentEx?.restSeconds || state.restTotalSec || 90;
+            startRestTimer(sec, currentEx?.name || '手動休息');
+            if (!state.restExpanded) toggleRestTimerExpand();
         }
 
         function playRestDoneAlert() {
@@ -2418,11 +2576,18 @@ function doPost(e) {
 
         function startRestTimer(seconds, exerciseName = '') {
             clearInterval(state.restTimerInterval);
+            const safeSec = Math.max(5, Number(seconds) || 90);
             const label = exerciseName ? `休息倒數 · ${exerciseName}` : '組間休息倒數';
-            const endTime = Date.now() + seconds * 1000;
+            const endTime = Date.now() + safeSec * 1000;
+
+            state.restTotalSec = safeSec;
             state.restEndTime = endTime;
+            state.restPausedRemaining = null;
+            state.restPendingComplete = false;
             state.restLabel = label;
-            saveRestTimerState(endTime, label);
+
+            saveRestTimerState({ endTime, totalSec: safeSec, pausedRemaining: null, pendingComplete: false, label });
+            setRestTimerPendingUI(false);
             schedulePushRestAlert(endTime, label);
 
             document.getElementById('rest-timer-label').textContent = label;
@@ -2432,30 +2597,86 @@ function doPost(e) {
             state.restTimerInterval = setInterval(syncRestTimerFromStorage, 250);
         }
 
+        function setRestTimerDuration(seconds) {
+            startRestTimer(seconds, state.restLabel.replace(/^休息倒數 ·\s*/, '') || '組間休息');
+            showToast(`已設定組間休息 ${seconds} 秒`);
+        }
+
+        function toggleRestTimerPause() {
+            const raw = localStorage.getItem(STORAGE_KEYS.REST_TIMER);
+            let saved = null;
+            try { saved = raw ? JSON.parse(raw) : null; } catch (_) {}
+
+            if (state.restPausedRemaining !== null || (saved && saved.pausedRemaining !== null && saved.pausedRemaining !== undefined)) {
+                const rem = state.restPausedRemaining !== null ? state.restPausedRemaining : saved.pausedRemaining;
+                const total = state.restTotalSec || saved?.totalSec || rem || 90;
+                const label = state.restLabel || saved?.label || '組間休息倒數';
+                const endTime = Date.now() + rem * 1000;
+
+                state.restPausedRemaining = null;
+                state.restEndTime = endTime;
+                saveRestTimerState({ endTime, totalSec: total, pausedRemaining: null, label });
+                schedulePushRestAlert(endTime, label);
+                clearInterval(state.restTimerInterval);
+                state.restTimerInterval = setInterval(syncRestTimerFromStorage, 250);
+                syncRestTimerFromStorage();
+                showToast('已繼續倒數');
+            } else {
+                const rem = Math.max(1, state.restTimeLeft || (saved?.endTime ? Math.ceil((saved.endTime - Date.now()) / 1000) : 90));
+                const total = state.restTotalSec || saved?.totalSec || rem;
+                const label = state.restLabel || saved?.label || '組間休息倒數';
+
+                clearInterval(state.restTimerInterval);
+                state.restTimerInterval = null;
+                state.restPausedRemaining = rem;
+                state.restEndTime = null;
+                cancelPushRestAlert();
+                saveRestTimerState({ endTime: null, totalSec: total, pausedRemaining: rem, label });
+                updateRestRingUI(rem, total, true);
+                showToast('已暫停休息倒數');
+            }
+        }
+
+        function resetRestTimer() {
+            const total = state.restTotalSec || 90;
+            const label = state.restLabel.replace(/^休息倒數 ·\s*/, '') || '組間休息';
+            startRestTimer(total, label);
+            showToast(`已重設為 ${total} 秒`);
+        }
+
         function syncRestTimerFromStorage() {
             const raw = localStorage.getItem(STORAGE_KEYS.REST_TIMER);
             if (!raw) return;
             let saved = null;
             try { saved = JSON.parse(raw); } catch (_) { return; }
-            if (!saved?.endTime) return;
+            if (!saved) return;
 
-            const remainingSec = Math.ceil((saved.endTime - Date.now()) / 1000);
-            state.restEndTime = saved.endTime;
+            state.restTotalSec = saved.totalSec || state.restTotalSec || 90;
             state.restLabel = saved.label || '組間休息倒數';
+            document.getElementById('rest-timer-label').textContent = state.restLabel;
+            document.getElementById('rest-timer-bar').classList.remove('hidden');
 
-            if (remainingSec <= 0) {
+            if (saved.pausedRemaining !== null && saved.pausedRemaining !== undefined) {
+                state.restPausedRemaining = saved.pausedRemaining;
+                state.restTimeLeft = saved.pausedRemaining;
+                updateRestRingUI(saved.pausedRemaining, state.restTotalSec, true);
+                return;
+            }
+
+            if (!saved.endTime) return;
+            const remainingSec = Math.ceil((saved.endTime - Date.now()) / 1000);
+            state.restPausedRemaining = null;
+            state.restEndTime = saved.endTime;
+
+            if (remainingSec <= 0 || saved.pendingComplete) {
                 const wasLabel = state.restLabel || '組間休息結束';
-                skipRestTimer();
-                playRestDoneAlert();
-                showLocalRestDoneNotification(wasLabel);
-                showToast('休息時間到，開始下一組！');
+                const alreadyPending = state.restPendingComplete && saved.pendingComplete;
+                enterRestPendingComplete(wasLabel, !alreadyPending);
                 return;
             }
 
             state.restTimeLeft = remainingSec;
-            document.getElementById('rest-timer-label').textContent = state.restLabel;
-            document.getElementById('rest-timer-bar').classList.remove('hidden');
-            updateRestTimerDisplay();
+            updateRestRingUI(remainingSec, state.restTotalSec, false);
 
             if (!state.restTimerInterval) {
                 state.restTimerInterval = setInterval(syncRestTimerFromStorage, 250);
@@ -2463,26 +2684,109 @@ function doPost(e) {
         }
 
         function updateRestTimerDisplay() {
-            const sec = Math.max(0, state.restTimeLeft);
-            const m = String(Math.floor(sec / 60)).padStart(2, '0');
-            const s = String(sec % 60).padStart(2, '0');
-            document.getElementById('rest-timer-display').textContent = `${m}:${s}`;
+            updateRestRingUI(state.restTimeLeft, state.restTotalSec, state.restPausedRemaining !== null);
         }
 
         function adjustRestTimer(delta) {
+            const total = state.restTotalSec || 90;
+            if (state.restPausedRemaining !== null) {
+                const nextRem = Math.max(5, state.restPausedRemaining + delta);
+                state.restPausedRemaining = nextRem;
+                state.restTimeLeft = nextRem;
+                if (nextRem > state.restTotalSec) state.restTotalSec = nextRem;
+                saveRestTimerState({ endTime: null, totalSec: state.restTotalSec, pausedRemaining: nextRem, label: state.restLabel });
+                updateRestRingUI(nextRem, state.restTotalSec, true);
+                return;
+            }
             const base = state.restEndTime && state.restEndTime > Date.now() ? state.restEndTime : Date.now();
             const nextEnd = Math.max(Date.now() + 5000, base + delta * 1000);
+            const nextRem = Math.ceil((nextEnd - Date.now()) / 1000);
+            if (nextRem > state.restTotalSec) state.restTotalSec = nextRem;
             state.restEndTime = nextEnd;
-            saveRestTimerState(nextEnd, state.restLabel || '組間休息倒數');
+            saveRestTimerState({ endTime: nextEnd, totalSec: state.restTotalSec, pausedRemaining: null, label: state.restLabel || '組間休息倒數' });
             schedulePushRestAlert(nextEnd, state.restLabel || '組間休息倒數');
             syncRestTimerFromStorage();
+        }
+
+
+        function setRestTimerPendingUI(isPending) {
+            const miniDoneBtn = document.getElementById('rest-complete-btn-mini');
+            const miniSkipBtn = document.getElementById('rest-skip-btn-mini');
+            const miniPauseBtn = document.getElementById('rest-pause-btn-mini');
+            const lgDoneBtn = document.getElementById('rest-complete-btn-lg');
+            const lgSkipBtn = document.getElementById('rest-skip-btn-lg');
+            const badge = document.getElementById('rest-paused-badge');
+            const bar = document.getElementById('rest-timer-bar');
+
+            if (miniDoneBtn) miniDoneBtn.classList.toggle('hidden', !isPending);
+            if (miniSkipBtn) miniSkipBtn.classList.toggle('hidden', isPending);
+            if (miniPauseBtn) miniPauseBtn.classList.toggle('hidden', isPending);
+            if (lgDoneBtn) lgDoneBtn.classList.toggle('hidden', !isPending);
+            if (lgSkipBtn) lgSkipBtn.classList.toggle('hidden', isPending);
+
+            if (badge) {
+                badge.textContent = isPending ? '待按完成' : '已暫停';
+                badge.className = isPending
+                    ? 'px-1.5 py-0.2 rounded bg-emerald-500/25 text-emerald-300 text-[9px] font-extrabold'
+                    : 'hidden px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold';
+                if (isPending) badge.classList.remove('hidden');
+            }
+            if (bar) {
+                bar.classList.toggle('ring-2', isPending);
+                bar.classList.toggle('ring-emerald-400', isPending);
+            }
+        }
+
+        function enterRestPendingComplete(label = '組間休息結束', notify = true) {
+            clearInterval(state.restTimerInterval);
+            state.restTimerInterval = null;
+            state.restEndTime = null;
+            state.restPausedRemaining = null;
+            state.restPendingComplete = true;
+            state.restTimeLeft = 0;
+
+            saveRestTimerState({
+                endTime: null,
+                totalSec: state.restTotalSec || 90,
+                pausedRemaining: null,
+                pendingComplete: true,
+                label
+            });
+            cancelPushRestAlert();
+
+            const bar = document.getElementById('rest-timer-bar');
+            if (bar) bar.classList.remove('hidden');
+            document.getElementById('rest-timer-label').textContent = '休息時間到！請按完成';
+            document.getElementById('rest-timer-display').textContent = '00:00';
+            const dispLg = document.getElementById('rest-timer-display-lg');
+            if (dispLg) dispLg.textContent = '00:00';
+            setRestTimerPendingUI(true);
+
+            if (notify) {
+                playRestDoneAlert();
+                showLocalRestDoneNotification(label);
+                showToast('休息時間到！請手動按「完成」繼續下一組');
+            }
+        }
+
+        function completeRestTimer() {
+            skipRestTimer();
+            showToast('已完成休息，開始下一組！');
         }
 
         function skipRestTimer() {
             clearInterval(state.restTimerInterval);
             state.restTimerInterval = null;
             state.restEndTime = null;
+            state.restPausedRemaining = null;
+            state.restPendingComplete = false;
             state.restTimeLeft = 0;
+            setRestTimerPendingUI(false);
+            state.restExpanded = false;
+            const panel = document.getElementById('rest-timer-expanded');
+            if (panel) panel.classList.add('hidden');
+            const icon = document.querySelector('#rest-expand-btn i');
+            if (icon) icon.className = 'fa-solid fa-chevron-up text-xs';
             saveRestTimerState(null);
             cancelPushRestAlert();
             document.getElementById('rest-timer-bar').classList.add('hidden');
